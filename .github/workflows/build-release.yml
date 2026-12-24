@@ -1,0 +1,106 @@
+name: Build official Maple Mono release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Official Maple Mono release tag
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Official Maple Mono release tag to build (for example v7.9)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: maple-release-${{ inputs.tag || github.event.inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {name: normal-liga, args: "--normal --liga"}
+          - {name: normal-no-liga, args: "--normal --no-liga"}
+          - {name: liga, args: "--liga"}
+          - {name: no-liga, args: "--no-liga"}
+    steps:
+      - name: Verify official stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api "repos/subframe7536/maple-font/releases/tags/$RELEASE_TAG" --jq 'select(.draft == false and .prerelease == false) | .tag_name' | grep -Fx "$RELEASE_TAG"
+      - name: Checkout exact upstream source tag
+        uses: actions/checkout@v6
+        with:
+          repository: subframe7536/maple-font
+          ref: ${{ inputs.tag || github.event.inputs.tag }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Build upstream release outputs
+        env:
+          BUILD_ARGS: ${{ matrix.config.args }}
+        run: |
+          set -euo pipefail
+          python build.py --archive --cn-both --hinted $BUILD_ARGS
+          python build.py --archive --cn-both --no-hinted --cache $BUILD_ARGS
+          mkdir -p "$RUNNER_TEMP/release"
+          cp fonts/archive/*.zip "$RUNNER_TEMP/release/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.config.name }}
+          path: ${{ runner.temp }}/release/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - name: Create checksums and release notes
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum *.zip > SHA256SUMS.txt
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Custom build of the official Maple Mono release **${RELEASE_TAG}**.
+
+          Source: https://github.com/subframe7536/maple-font/releases/tag/${RELEASE_TAG}
+
+          SHA256 checksums are provided in \`SHA256SUMS.txt\`.
+          EOF
+      - name: Publish fork release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists in this fork; refusing to replace user data." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" release/* --repo "$GITHUB_REPOSITORY" --title "Maple Mono $RELEASE_TAG — Custom Build" --notes-file "$RUNNER_TEMP/release-notes.md" --target upstream-sync
