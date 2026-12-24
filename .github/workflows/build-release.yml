@@ -114,8 +114,7 @@ jobs:
               with TTFont(path) as font:
                   tags = {r.FeatureTag for r in font["GSUB"].table.FeatureList.FeatureRecord} if "GSUB" in font else set()
                   assert "calt" in tags, f"{path}: missing calt"
-                  if "NF" not in path.name and "CN" not in path.name and "NF" not in str(path):
-                      assert "cv03" not in tags, f"{path}: cv03 should be frozen into static outlines, not left as a toggle"
+                  assert "cv03" in tags, f"{path}: enabled cv03 is missing from GSUB"
           print(f"Verified GSUB in {len(fonts)} generated TTF files")
           PY
       - name: Publish uniquely identified custom release
