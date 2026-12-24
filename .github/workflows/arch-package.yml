@@ -77,22 +77,31 @@ jobs:
           work="$RUNNER_TEMP/package"
           pkgver=${TAG#v}
           pkgver=${pkgver%%-custom-*}
-          pkgrel=${TAG##*-custom-}
+          config_id=${TAG##*-custom-}
+          pkgver="${pkgver}.r${config_id}"
           mapfile -t fonts < <(find "$work" -maxdepth 1 -name 'MapleMono-NF-CN-MapleMono-NF-CN-*.ttf' -printf '%f\n' | sort)
-          {
-            printf 'pkgname=maple-mono-nf-cn-custom\npkgver=%s\npkgrel=1\npkgdesc=\x27Custom Maple Mono Nerd Font with Simplified Chinese coverage\x27\narch=(\x27any\x27)\nurl=\x27https://github.com/aevre-pkgs/maple-font\x27\nlicense=(\x27OFL-1.1\x27)\nprovides=(\x27ttf-font\x27)\nconflicts=(\x27ttf-maplemono-nf-cn\x27)\noptions=(\x27!debug\x27 \x27!strip\x27)\nsource=(\n' "$pkgver.r$pkgrel"
-            for file in "${fonts[@]}"; do printf '  %q\n' "${file#MapleMono-NF-CN-}"; done
-            printf '  \x27OFL.txt\x27\n)\nsha256sums=(\n'
-            for file in "${fonts[@]}"; do printf "  \x27%s\x27\n" "$(sha256sum "$work/$file" | cut -d' ' -f1)"; done
-            printf "  \x27%s\x27\n)\n\npackage() {\n  install -d \"\$pkgdir/usr/share/fonts/\$pkgname\"\n  for font in \"\$srcdir\"/*.ttf; do\n    install -m644 \"\$font\" \"\$pkgdir/usr/share/fonts/\$pkgname/\${font##*/}\"\n  done\n  install -Dm644 \"\$srcdir/OFL.txt\" \"\$pkgdir/usr/share/licenses/\$pkgname/OFL.txt\"\n}\n" "$(sha256sum "$work/OFL.txt" | cut -d' ' -f1)"
-          } > "$work/PKGBUILD"
-          for file in "${fonts[@]}"; do mv "$work/$file" "$work/${file#MapleMono-NF-CN-}"; done
+          cp arch/PKGBUILD "$work/PKGBUILD"
+          for file in "${fonts[@]}"; do
+            target=${file#MapleMono-NF-CN-}
+            mv "$work/$file" "$work/$target"
+          done
+          mapfile -t source_files < <(sed -n '/^source=(/,/^)/p' arch/PKGBUILD | sed '1d;$d' -e "s/[[:space:]']//g")
+          checksums=''
+          for file in "${source_files[@]}"; do
+            [[ -f "$work/$file" ]] || { echo "Missing package source: $file" >&2; exit 1; }
+            checksums+="'$(sha256sum "$work/$file" | cut -d' ' -f1)' "
+          done
+          sed -i "s/^pkgver=.*/pkgver=${pkgver}/; s/^sha256sums=.*/sha256sums=(${checksums})/" "$work/PKGBUILD"
           docker run --rm -v "$work:/build" archlinux:base-devel bash -euo pipefail -c 'pacman -Syu --noconfirm --needed base-devel && useradd -m builder && chown -R builder:builder /build && cd /build && runuser -u builder -- makepkg --noconfirm'
           sudo chown -R "$(id -u):$(id -g)" "$work"
-      - name: Attach Arch package to font Release
+      - name: Replace generated Arch package assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
+          mapfile -t old_assets < <(gh release view "$TAG" --repo aevre-pkgs/maple-font --json assets --jq '.assets[].name | select(test("^maple-mono-nf-cn-custom-.*\\.pkg\\.tar\\.zst$|^PKGBUILD$"))')
+          for asset in "${old_assets[@]}"; do
+            gh release delete-asset "$TAG" "$asset" --repo aevre-pkgs/maple-font --yes
+          done
           gh release upload "$TAG" "$RUNNER_TEMP/package/"*.pkg.tar.zst "$RUNNER_TEMP/package/PKGBUILD" --repo aevre-pkgs/maple-font --clobber
