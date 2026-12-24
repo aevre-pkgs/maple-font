@@ -97,7 +97,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/release"
           while IFS= read -r font; do
             kind="$(basename "$(dirname "$font")")"
-            cp "$font" "$RUNNER_TEMP/release/MapleMono-${kind}-$(basename "$font")"
+            filename="$(basename "$font" | sed 's/\[wght\]/Variable/')"
+            cp "$font" "$RUNNER_TEMP/release/MapleMono-${kind}-${filename}"
           done < <(find fonts -type f -iname '*.ttf' | sort)
           cp ../customization/custom/features.md "$RUNNER_TEMP/release/FEATURES.md"
           cd "$RUNNER_TEMP/release"
