@@ -95,7 +95,10 @@ jobs:
           test -n "$(find fonts -type f -iname '*.ttf' -print -quit)"
           test -n "$(find fonts -type f -iname '*NF*CN*.ttf' -print -quit)" || test -n "$(find fonts -type f -iname '*NF-CN*.ttf' -print -quit)"
           mkdir -p "$RUNNER_TEMP/release"
-          find fonts -type f -iname '*.ttf' -exec cp -t "$RUNNER_TEMP/release" {} +
+          while IFS= read -r font; do
+            kind="$(basename "$(dirname "$font")")"
+            cp "$font" "$RUNNER_TEMP/release/MapleMono-${kind}-$(basename "$font")"
+          done < <(find fonts -type f -iname '*.ttf' | sort)
           cp ../customization/custom/features.md "$RUNNER_TEMP/release/FEATURES.md"
           cd "$RUNNER_TEMP/release"
           sha256sum *.ttf > SHA256SUMS.txt
