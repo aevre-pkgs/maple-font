@@ -1,0 +1,98 @@
+name: Build Arch package for custom Maple release
+
+on:
+  workflow_run:
+    workflows: [Build custom Maple Mono release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing custom font release tag
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: maple-arch-package-${{ github.event.workflow_run.head_sha || github.event.inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'custom')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: custom
+      - name: Resolve the published font release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ github.event.inputs.tag }}
+          WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            tag="$REQUESTED_TAG"
+          else
+            config_sha=$(git rev-parse "$WORKFLOW_SHA^{commit}")
+            config_short=${config_sha:0:8}
+            mapfile -t releases < <(gh api --paginate repos/aevre-pkgs/maple-font/releases --jq '.[].tag_name | select(test("^v[0-9]+\\.[0-9]+-custom-[0-9a-f]{8}$"))')
+            tag=''
+            for candidate in "${releases[@]}"; do
+              if [[ "$candidate" == *"-custom-${config_short}" ]]; then tag="$candidate"; fi
+            done
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+-custom-[0-9a-f]{8}$ ]] || { echo 'Could not resolve matching custom font release' >&2; exit 1; }
+          gh release view "$tag" --repo aevre-pkgs/maple-font >/dev/null
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Download and verify NF-CN package inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/package"
+          gh release download "$TAG" --repo aevre-pkgs/maple-font --pattern 'MapleMono-NF-CN-MapleMono-NF-CN-*.ttf' --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/package"
+          base_version=${TAG#v}
+          base_version=${base_version%%-custom-*}
+          gh api "repos/subframe7536/maple-font/commits/v${base_version}" --jq .sha > "$RUNNER_TEMP/upstream-commit"
+          curl --fail --location --silent --show-error "https://raw.githubusercontent.com/subframe7536/maple-font/$(cat "$RUNNER_TEMP/upstream-commit")/OFL.txt" --output "$RUNNER_TEMP/package/OFL.txt"
+          cd "$RUNNER_TEMP/package"
+          mapfile -t fonts < <(find . -maxdepth 1 -name 'MapleMono-NF-CN-MapleMono-NF-CN-*.ttf' -printf '%f\n' | sort)
+          test "${#fonts[@]}" -eq 16
+          : > selected-SHA256SUMS.txt
+          for file in "${fonts[@]}"; do
+            awk -v file="$file" '$2 == file {print $1 "  " file}' SHA256SUMS.txt >> selected-SHA256SUMS.txt
+          done
+          test "$(wc -l < selected-SHA256SUMS.txt)" -eq 16
+          sha256sum -c selected-SHA256SUMS.txt
+      - name: Build Arch package
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/package"
+          pkgver=${TAG#v}
+          pkgver=${pkgver%%-custom-*}
+          pkgrel=${TAG##*-custom-}
+          mapfile -t fonts < <(find "$work" -maxdepth 1 -name 'MapleMono-NF-CN-MapleMono-NF-CN-*.ttf' -printf '%f\n' | sort)
+          {
+            printf 'pkgname=maple-mono-nf-cn-custom\npkgver=%s\npkgrel=1\npkgdesc=\x27Custom Maple Mono Nerd Font with Simplified Chinese coverage\x27\narch=(\x27any\x27)\nurl=\x27https://github.com/aevre-pkgs/maple-font\x27\nlicense=(\x27OFL-1.1\x27)\nprovides=(\x27ttf-font\x27)\nconflicts=(\x27ttf-maplemono-nf-cn\x27)\noptions=(\x27!debug\x27 \x27!strip\x27)\nsource=(\n' "$pkgver.r$pkgrel"
+            for file in "${fonts[@]}"; do printf '  %q\n' "${file#MapleMono-NF-CN-}"; done
+            printf '  \x27OFL.txt\x27\n)\nsha256sums=(\n'
+            for file in "${fonts[@]}"; do printf "  \x27%s\x27\n" "$(sha256sum "$work/$file" | cut -d' ' -f1)"; done
+            printf "  \x27%s\x27\n)\n\npackage() {\n  install -d \"\$pkgdir/usr/share/fonts/\$pkgname\"\n  for font in \"\$srcdir\"/*.ttf; do\n    install -m644 \"\$font\" \"\$pkgdir/usr/share/fonts/\$pkgname/\${font##*/}\"\n  done\n  install -Dm644 \"\$srcdir/OFL.txt\" \"\$pkgdir/usr/share/licenses/\$pkgname/OFL.txt\"\n}\n" "$(sha256sum "$work/OFL.txt" | cut -d' ' -f1)"
+          } > "$work/PKGBUILD"
+          for file in "${fonts[@]}"; do mv "$work/$file" "$work/${file#MapleMono-NF-CN-}"; done
+          docker run --rm -v "$work:/build" archlinux:base-devel bash -euo pipefail -c 'pacman -Syu --noconfirm --needed base-devel && useradd -m builder && chown -R builder:builder /build && cd /build && runuser -u builder -- makepkg --noconfirm'
+          sudo chown -R "$(id -u):$(id -g)" "$work"
+      - name: Attach Arch package to font Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" "$RUNNER_TEMP/package/"*.pkg.tar.zst "$RUNNER_TEMP/package/PKGBUILD" --repo aevre-pkgs/maple-font --clobber

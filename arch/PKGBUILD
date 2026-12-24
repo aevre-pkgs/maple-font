@@ -1,19 +1,38 @@
-# Draft: validate locally before packaging; no repository publication is configured.
-_pkgbase=maple-mono-nf-cn-custom
-pkgname=${_pkgbase}
-pkgver=7.9
+pkgname=maple-mono-nf-cn-custom
+pkgver=7.9.r250bc5d2
 pkgrel=1
-pkgdesc='Custom Maple Mono Nerd Font with Simplified Chinese'
+pkgdesc='Custom Maple Mono Nerd Font with Simplified Chinese coverage'
 arch=('any')
-url='https://github.com/aevre/maple-font'
+url='https://github.com/aevre-pkgs/maple-font'
 license=('OFL-1.1')
-depends=('fontconfig')
-source=("${url}/releases/download/v${pkgver}-custom/MapleMono-NF-CN-unhinted.ttf")
+provides=('ttf-font')
+conflicts=('ttf-maplemono-nf-cn')
+options=('!debug' '!strip')
+source=(
+  'MapleMono-NF-CN-Thin.ttf'
+  'MapleMono-NF-CN-ExtraLight.ttf'
+  'MapleMono-NF-CN-Light.ttf'
+  'MapleMono-NF-CN-Regular.ttf'
+  'MapleMono-NF-CN-Medium.ttf'
+  'MapleMono-NF-CN-SemiBold.ttf'
+  'MapleMono-NF-CN-Bold.ttf'
+  'MapleMono-NF-CN-ExtraBold.ttf'
+  'MapleMono-NF-CN-ThinItalic.ttf'
+  'MapleMono-NF-CN-ExtraLightItalic.ttf'
+  'MapleMono-NF-CN-LightItalic.ttf'
+  'MapleMono-NF-CN-Italic.ttf'
+  'MapleMono-NF-CN-MediumItalic.ttf'
+  'MapleMono-NF-CN-SemiBoldItalic.ttf'
+  'MapleMono-NF-CN-BoldItalic.ttf'
+  'MapleMono-NF-CN-ExtraBoldItalic.ttf'
+  'OFL.txt'
+)
 sha256sums=('SKIP')
 
 package() {
-  install -Dm644 "${srcdir}/MapleMono-NF-CN-unhinted.ttf" \
-    "${pkgdir}/usr/share/fonts/${_pkgbase}/MapleMono-NF-CN-unhinted.ttf"
-  install -Dm644 "${srcdir}/../OFL.txt" \
-    "${pkgdir}/usr/share/licenses/${pkgname}/OFL.txt"
+  install -d "$pkgdir/usr/share/fonts/$pkgname"
+  for font in "$srcdir"/*.ttf; do
+    install -m644 "$font" "$pkgdir/usr/share/fonts/$pkgname/${font##*/}"
+  done
+  install -Dm644 "$srcdir/OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/OFL.txt"
 }
