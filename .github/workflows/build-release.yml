@@ -1,16 +1,21 @@
-name: Build official Maple Mono release
+name: Build custom Maple Mono release
 
 on:
   workflow_call:
     inputs:
       tag:
-        description: Official Maple Mono release tag
+        description: Official stable Maple Mono release tag
         required: true
         type: string
+      source_commit:
+        description: Upstream source commit (optional for manual dispatch)
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       tag:
-        description: Official Maple Mono release tag to build (for example v7.9)
+        description: Official stable version tag (for example v7.9)
         required: true
         type: string
 
@@ -18,89 +23,112 @@ permissions:
   contents: write
 
 concurrency:
-  group: maple-release-${{ inputs.tag || github.event.inputs.tag }}
+  group: maple-custom-${{ inputs.tag || github.event.inputs.tag }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        config:
-          - {name: normal-liga, args: "--normal --liga"}
-          - {name: normal-no-liga, args: "--normal --no-liga"}
-          - {name: liga, args: "--liga"}
-          - {name: no-liga, args: "--no-liga"}
     steps:
-      - name: Verify official stable release
+      - name: Resolve inputs and reject non-release tags
+        id: meta
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || github.event.inputs.tag }}
+          TAG_INPUT: ${{ inputs.tag || github.event.inputs.tag }}
+          REQUESTED_SHA: ${{ inputs.source_commit }}
         run: |
           set -euo pipefail
-          gh api "repos/subframe7536/maple-font/releases/tags/$RELEASE_TAG" --jq 'select(.draft == false and .prerelease == false) | .tag_name' | grep -Fx "$RELEASE_TAG"
-      - name: Checkout exact upstream source tag
+          [[ "$TAG_INPUT" =~ ^v[0-9]+\.[0-9]+$ ]] || { echo "Not a stable release version: $TAG_INPUT" >&2; exit 1; }
+          release_json="$(gh api "repos/subframe7536/maple-font/releases/tags/$TAG_INPUT")"
+          jq -e --arg tag "$TAG_INPUT" '.draft == false and .prerelease == false and .tag_name == $tag' <<< "$release_json" >/dev/null
+          source_sha="$REQUESTED_SHA"
+          if [ -z "$source_sha" ]; then source_sha="$(gh api "repos/subframe7536/maple-font/commits/$TAG_INPUT" --jq .sha)"; fi
+          config_sha="$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/custom | awk '{print $1}')"
+          [ -n "$config_sha" ] || { echo 'custom branch not found' >&2; exit 1; }
+          echo "tag=$TAG_INPUT" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "config_sha=$config_sha" >> "$GITHUB_OUTPUT"
+      - name: Checkout upstream source tag
         uses: actions/checkout@v6
         with:
           repository: subframe7536/maple-font
-          ref: ${{ inputs.tag || github.event.inputs.tag }}
-          fetch-depth: 0
-      - uses: actions/setup-python@v6
+          ref: ${{ steps.meta.outputs.tag }}
+          path: source
+      - name: Checkout custom configuration
+        uses: actions/checkout@v6
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements.txt
-      - run: pip install -r requirements.txt
-      - name: Build upstream release outputs
-        env:
-          BUILD_ARGS: ${{ matrix.config.args }}
+          repository: ${{ github.repository }}
+          ref: custom
+          path: customization
+      - name: Apply custom config to upstream source
+        working-directory: source
         run: |
           set -euo pipefail
-          python build.py --archive --cn-both --hinted $BUILD_ARGS
-          python build.py --archive --cn-both --no-hinted --cache $BUILD_ARGS
-          mkdir -p "$RUNNER_TEMP/release"
-          cp fonts/archive/*.zip "$RUNNER_TEMP/release/"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-${{ matrix.config.name }}
-          path: ${{ runner.temp }}/release/*.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: release-*
-          path: release
-          merge-multiple: true
-      - name: Create checksums and release notes
-        env:
-          RELEASE_TAG: ${{ inputs.tag || github.event.inputs.tag }}
-        run: |
-          set -euo pipefail
-          cd release
-          sha256sum *.zip > SHA256SUMS.txt
-          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
-          Custom build of the official Maple Mono release **${RELEASE_TAG}**.
-
-          Source: https://github.com/subframe7536/maple-font/releases/tag/${RELEASE_TAG}
-
-          SHA256 checksums are provided in \`SHA256SUMS.txt\`.
-          EOF
-      - name: Publish fork release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || github.event.inputs.tag }}
-        run: |
-          set -euo pipefail
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $RELEASE_TAG already exists in this fork; refusing to replace user data." >&2
+          if [ -f sources/schema.json ]; then
+            cp ../customization/custom/config.json config.json
+          elif [ -f source/schema.json ]; then
+            cp ../customization/custom/config-v7.json config.json
+          else
+            echo "Unsupported upstream build layout; refusing an uncustomized build." >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" release/* --repo "$GITHUB_REPOSITORY" --title "Maple Mono $RELEASE_TAG — Custom Build" --notes-file "$RUNNER_TEMP/release-notes.md" --target upstream-sync
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ startsWith(steps.meta.outputs.tag, 'v7.') && '3.12' || '3.13' }}
+          cache: pip
+          cache-dependency-path: source/requirements.txt
+      - run: pip install -r requirements.txt
+        working-directory: source
+      - name: Build actual font files (not upstream release assets)
+        working-directory: source
+        run: |
+          set -euo pipefail
+          if [ -d sources ]; then
+            python build.py --archive --cn --nf --hinted
+            python build.py --archive --cn --nf --no-hinted --cache
+          else
+            python build.py --archive --cn-both --hinted --liga
+            python build.py --archive --cn-both --no-hinted --cache --liga
+          fi
+          find fonts -type f \( -iname '*.ttf' -o -iname '*.otf' \) -print
+          test -n "$(find fonts -type f -iname '*.ttf' -print -quit)"
+          test -n "$(find fonts -type f -iname '*NF*CN*.ttf' -print -quit)" || test -n "$(find fonts -type f -iname '*NF-CN*.ttf' -print -quit)"
+          mkdir -p "$RUNNER_TEMP/release"
+          find fonts -type f -iname '*.ttf' -exec cp -t "$RUNNER_TEMP/release" {} +
+          cp ../customization/custom/features.md "$RUNNER_TEMP/release/FEATURES.md"
+          cd "$RUNNER_TEMP/release"
+          sha256sum *.ttf > SHA256SUMS.txt
+      - name: Verify OpenType feature tags in built TTFs
+        working-directory: source
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from fontTools.ttLib import TTFont
+          fonts = list(Path("fonts").rglob("*.ttf"))
+          assert fonts, "no TTF output"
+          for path in fonts:
+              with TTFont(path) as font:
+                  tags = {r.FeatureTag for r in font["GSUB"].table.FeatureList.FeatureRecord} if "GSUB" in font else set()
+                  assert "calt" in tags, f"{path}: missing calt"
+                  if "NF" not in path.name and "CN" not in path.name and "NF" not in str(path):
+                      assert "cv03" not in tags, f"{path}: cv03 should be frozen into static outlines, not left as a toggle"
+          print(f"Verified GSUB in {len(fonts)} generated TTF files")
+          PY
+      - name: Publish uniquely identified custom release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          SOURCE_SHA: ${{ steps.meta.outputs.source_sha }}
+          CONFIG_SHA: ${{ steps.meta.outputs.config_sha }}
+        run: |
+          set -euo pipefail
+          id="custom-${CONFIG_SHA:0:8}"
+          release_tag="${TAG}-${id}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          printf 'Custom Maple Mono build for upstream `%s`.\n\nUpstream commit: `%s`\n\nConfiguration branch commit: `%s`\n\n`cv03` is frozen into static outlines; default `calt` smart ligatures are preserved.\n\nSee `FEATURES.md` for the feature rationale.\n' "$TAG" "$SOURCE_SHA" "$CONFIG_SHA" > "$notes"
+          if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $release_tag already exists; refusing to overwrite user assets." >&2
+            exit 1
+          fi
+          gh release create "$release_tag" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --title "Maple Mono $TAG — Custom Build (${CONFIG_SHA:0:8})" --notes-file "$notes" --target custom

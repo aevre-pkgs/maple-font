@@ -17,62 +17,61 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release: ${{ steps.detect.outputs.release }}
+      source_commit: ${{ steps.source.outputs.commit }}
     steps:
-      - name: Checkout automation branch
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: variable
           fetch-depth: 0
       - id: detect
-        name: Find and sync official release
+        name: Find latest official stable version release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          FORK: ${{ github.repository }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          release="$(gh api repos/subframe7536/maple-font/releases --paginate | jq -sr 'add | [.[] | select(.draft == false and .prerelease == false)] | sort_by(.published_at) | reverse | first | .tag_name // empty')"
-          if [ -z "$release" ]; then
-            echo "No published stable release found."
-            exit 0
-          fi
-          echo "Official stable release: $release"
-          if gh release view "$release" --repo "$FORK" >/dev/null 2>&1; then
-            echo "Already processed: $release"
-            exit 0
-          fi
-
-          git remote add upstream https://github.com/subframe7536/maple-font.git
-          git fetch upstream "$DEFAULT_BRANCH"
-          if git ls-remote --exit-code origin refs/heads/upstream-sync >/dev/null; then
-            git push origin "refs/remotes/upstream/$DEFAULT_BRANCH:refs/heads/upstream-sync"
-          else
-            git push origin "refs/remotes/upstream/$DEFAULT_BRANCH:refs/heads/upstream-sync"
-          fi
-          if git ls-remote --exit-code --tags upstream "refs/tags/$release" >/dev/null; then
-            git fetch upstream "refs/tags/$release:refs/tags/$release"
-            if git ls-remote --exit-code --tags origin "refs/tags/$release" >/dev/null; then
-              existing="$(git ls-remote origin "refs/tags/$release" | awk '{print $1}')"
-              current="$(git rev-parse "refs/tags/$release^{commit}")"
-              if [ "$existing" != "$current" ]; then
-                echo "Fork already has a different $release tag; refusing to overwrite it." >&2
-                exit 1
-              fi
-            else
-              git push origin "refs/tags/$release:refs/tags/$release"
+          release="$(gh api repos/subframe7536/maple-font/releases --paginate | jq -sr 'add | [.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+\\.[0-9]+$")))] | sort_by(.published_at) | reverse | first | .tag_name // empty')"
+          if [ -z "$release" ]; then echo 'No stable version release found.'; exit 0; fi
+          echo "Candidate: $release"
+          # Releases may be published long after an older version; only the latest release is relevant.
+          git remote add official https://github.com/subframe7536/maple-font.git
+          git fetch official variable
+          git fetch origin custom
+          current="$(git ls-remote origin refs/heads/variable | awk '{print $1}')"
+          target="$(git rev-parse official/variable)"
+          if [ "$current" != "$target" ]; then
+            if ! git merge-base --is-ancestor "$current" "$target"; then
+              echo "Fork variable has diverged from upstream; refusing non-fast-forward sync." >&2
+              exit 1
             fi
+            git push origin official/variable:refs/heads/variable
           else
-            echo "Release tag $release is missing from upstream git refs." >&2
-            exit 1
+            echo "variable is already synchronized."
+          fi
+          config_sha="$(git ls-remote origin refs/heads/custom | awk '{print $1}')"
+          release_tag="${release}-custom-${config_sha:0:8}"
+          if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Custom release $release_tag already exists."
+            exit 0
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
-
+      - name: Validate release and find upstream source commit
+        if: steps.detect.outputs.release != ''
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.detect.outputs.release }}
+        run: |
+          set -euo pipefail
+          release_json="$(gh api "repos/subframe7536/maple-font/releases/tags/$RELEASE_TAG")"
+          jq -e --arg tag "$RELEASE_TAG" '.draft == false and .prerelease == false and .tag_name == $tag and ($tag | test("^v[0-9]+\\.[0-9]+$"))' <<< "$release_json" >/dev/null
+          commit="$(gh api "repos/subframe7536/maple-font/commits/$RELEASE_TAG" --jq .sha)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
   build:
     needs: sync
     if: needs.sync.outputs.release != ''
     uses: ./.github/workflows/build-release.yml
     with:
       tag: ${{ needs.sync.outputs.release }}
+      source_commit: ${{ needs.sync.outputs.source_commit }}
     permissions:
       contents: write
-

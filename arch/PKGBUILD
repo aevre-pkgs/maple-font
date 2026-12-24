@@ -1,0 +1,19 @@
+# Draft: validate locally before packaging; no repository publication is configured.
+_pkgbase=maple-mono-nf-cn-custom
+pkgname=${_pkgbase}
+pkgver=7.9
+pkgrel=1
+pkgdesc='Custom Maple Mono Nerd Font with Simplified Chinese'
+arch=('any')
+url='https://github.com/aevre/maple-font'
+license=('OFL-1.1')
+depends=('fontconfig')
+source=("${url}/releases/download/v${pkgver}-custom/MapleMono-NF-CN-unhinted.ttf")
+sha256sums=('SKIP')
+
+package() {
+  install -Dm644 "${srcdir}/MapleMono-NF-CN-unhinted.ttf" \
+    "${pkgdir}/usr/share/fonts/${_pkgbase}/MapleMono-NF-CN-unhinted.ttf"
+  install -Dm644 "${srcdir}/../OFL.txt" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/OFL.txt"
+}
