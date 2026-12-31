@@ -1,25 +1,33 @@
 from __future__ import annotations
 
+from copy import deepcopy
+from io import BytesIO
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
+from fontTools.ttLib.removeOverlaps import removeOverlaps
+
+from scripts.cjk.feature_filter import CNFeatureFilter
 from scripts.cjk.italic import update_italic_metadata
 from scripts.cjk.master_transform import apply_horizontal_metrics, normalize_widths
 from scripts.cjk.outlines import convert_cff_static_to_glyf
-from scripts.font_ops.fonttools import load_font
+from scripts.feature.catalog import CJK_FEATURES
+from scripts.feature.compiler import generate_fea_string_cn_only
+from scripts.font_ops.fonttools import TTFont, load_font
 from scripts.font_ops.metadata import sync_ribbi_style_metadata
 from scripts.font_ops.names import is_ribbi_bold, set_font_name, update_font_names
 from scripts.font_ops.variable import (
     drop_font_tables,
+    freeze_variable_gsub_features,
     recalculate_font_metrics,
     weight_axis,
 )
-from scripts.utils.logging import logger
+from scripts.utils.logging import TaskName, log_task, logger
+from scripts.utils.native import load_native_module
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from scripts.cjk.config.models import CJKBuildConfig
-    from scripts.font_ops.fonttools import TTFont
     from scripts.font_ops.names import FontNameConfig
 
 RESERVED_NAME_IDS = {1, 2, 4, 6, 16, 17, 25}
@@ -157,6 +165,27 @@ def find_name_id(name_table: Any, value: str, excluded: set[int]) -> int | None:
     return None
 
 
+def freeze_base_variable_feature(font: TTFont, feature_tag: str) -> None:
+    """Bake a configured freeze_feature into a CJK variable base font."""
+    cjk_tags = frozenset(feature.tag for feature in CJK_FEATURES)
+    if feature_tag not in cjk_tags:
+        freeze_variable_gsub_features(font, font, {feature_tag})
+        return
+    glyph_order = font.getGlyphOrder()
+    fea_source = CNFeatureFilter(set(glyph_order))(generate_fea_string_cn_only())
+    if not fea_source.strip():
+        return
+    cn_feat_font = TTFont(recalcTimestamp=False)
+    try:
+        cn_feat_font.setGlyphOrder(list(glyph_order))
+        if "name" in font:
+            cn_feat_font["name"] = deepcopy(font["name"])
+        addOpenTypeFeaturesFromString(cn_feat_font, fea_source)
+        freeze_variable_gsub_features(font, cn_feat_font, {feature_tag})
+    finally:
+        cn_feat_font.close()
+
+
 def finalize_variable_font(
     font: TTFont,
     added_glyphs: set[str],
@@ -173,9 +202,45 @@ def finalize_variable_font(
     normalize_widths(
         font, config, glyph_names=added_glyphs, protected_glyphs=protected_glyphs
     )
+    if config.freeze_feature is not None:
+        freeze_base_variable_feature(font, config.freeze_feature)
     prune_stat(font)
     recalculate_font(font, config)
     update_variable_font_names(font, subfamily, config, font_config)
+
+
+_OVERLAP_SIMPLE_FLAG = 0x40
+_OVERLAP_COMPOUND_FLAG = 0x0400
+
+
+def _clear_glyf_overlap_flags(font: TTFont) -> None:
+    if "glyf" not in font:
+        return
+    glyf = font["glyf"]
+    for glyph_name in font.getGlyphOrder():
+        if glyph_name not in glyf:
+            continue
+        glyph = glyf[glyph_name]
+        if glyph.isComposite():
+            for comp in glyph.components:
+                comp.flags &= ~_OVERLAP_COMPOUND_FLAG
+        elif getattr(glyph, "flags", None):
+            for idx, flag in enumerate(glyph.flags):
+                glyph.flags[idx] = flag & ~_OVERLAP_SIMPLE_FLAG
+
+
+def _remove_static_overlaps(instance: TTFont, output_path: str) -> None:
+    """Remove overlaps using ``maple_font_native`` when available, else FontTools."""
+    native = load_native_module(allow_download=False)
+    if native is not None and hasattr(native, "remove_overlaps"):
+        buf = BytesIO()
+        instance.save(buf)
+        cleaned_bytes = native.remove_overlaps(buf.getvalue(), None, True, False)
+        Path(output_path).write_bytes(cleaned_bytes)
+        return
+    removeOverlaps(instance)
+    _clear_glyf_overlap_flags(instance)
+    instance.save(output_path)
 
 
 def finalize_static_font_instance(
@@ -185,6 +250,8 @@ def finalize_static_font_instance(
     is_italic: bool,
     config: CJKBuildConfig,
     font_config: FontNameConfig,
+    *,
+    remove_overlaps: bool = True,
 ) -> None:
     """Apply static font cleanup and save one instantiated font."""
     subfamily = (f"{name} Italic" if is_italic else name).replace(
@@ -214,5 +281,10 @@ def finalize_static_font_instance(
     )
     drop_font_tables(instance, ("kern", "GPOS"))
     remove_mac_name_records(instance)
-    instance.save(output_path)
-    logger.info("Instantiate CJK base static font to %s", output_path)
+    if remove_overlaps:
+        _remove_static_overlaps(instance, output_path)
+    else:
+        instance.save(output_path)
+    log_task(TaskName.CJK, task_label=config.locale_name.lower()).info(
+        "Instantiate CJK base static font to %s", output_path
+    )

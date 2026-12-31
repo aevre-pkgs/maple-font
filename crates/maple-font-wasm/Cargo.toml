@@ -1,0 +1,17 @@
+[package]
+name = "maple-font-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+woff = ["maple-font-core/woff"]
+
+[dependencies]
+maple-font-core = { path = "../maple-font-core" }
+serde_json.workspace = true

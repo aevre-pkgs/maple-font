@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 from scripts.font_ops.fonttools import load_font
-from scripts.utils.logging import logger
+from scripts.utils.logging import build_log, logger
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -46,7 +47,7 @@ def verify_glyph_width(
             unexpected.append((name, width, allowed))
 
     if not unexpected:
-        logger.debug("Verified glyph widths: file=%s", file_name)
+        build_log.debug("Verified glyph widths: file=%s", file_name)
         return
 
     if not custom_widths:
@@ -96,7 +97,15 @@ def calculate_line_height_metrics(
 ) -> tuple[int, int]:
     ascender, descender = metric
     total_height = ascender - descender
+    scaled = factor * total_height
+    if total_height <= 0 or not math.isfinite(scaled) or scaled <= 0:
+        raise ValueError("line_height and baseline height must be positive and finite")
     ascender_ratio = ascender / total_height
-    target_total_height = round(factor * total_height)
+    target_total_height = round(scaled)
     target_ascender = round(target_total_height * ascender_ratio)
-    return target_ascender, target_ascender - target_total_height
+    target_descender = target_ascender - target_total_height
+    if not -32768 <= target_descender < target_ascender <= 32767:
+        raise ValueError(
+            "line_height produces zero height or out-of-range vertical metrics"
+        )
+    return target_ascender, target_descender

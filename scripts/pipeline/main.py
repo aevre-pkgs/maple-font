@@ -12,11 +12,15 @@ from scripts.pipeline.cache import BuildCache
 from scripts.pipeline.command import announce_build, announce_finish, run_command
 from scripts.pipeline.compiler import compile_fonts
 from scripts.pipeline.finish import archive_outputs, run_googlefonts_qa
+from scripts.pipeline.format.cjk.output import CJKOutput
+from scripts.pipeline.format.nerd_font.static import NerdFont
+from scripts.pipeline.format.nerd_font.variable import NerdFontVariable
 from scripts.pipeline.format.ttf import Ttf
 from scripts.pipeline.paths import OUT, TEMP, prune_files, require_files
 from scripts.pipeline.selection import OutputPlanner
 from scripts.utils.files import atomic_output, write_json
 from scripts.utils.hashing import hash_file
+from scripts.utils.native import NATIVE_MANIFEST_TTL_SECONDS, load_native_module
 from scripts.utils.process import SynchronousExecutor, create_process_executor
 
 if TYPE_CHECKING:
@@ -29,8 +33,8 @@ if TYPE_CHECKING:
 GOOGLEFONTS_STAGING = TEMP / "googlefonts"
 
 
-def run_build(cfg: ResolvedConfig) -> None:
-    """Build every output the config asks for."""
+def run_build(cfg: ResolvedConfig) -> dict[str, list[Path]]:
+    """Return the files built or validated for each requested output directory."""
     started = announce_build(cfg)
     if not cfg.cache and not cfg.googlefonts:
         clear_build_outputs()
@@ -64,11 +68,14 @@ def run_build(cfg: ResolvedConfig) -> None:
     if cfg.qa:
         run_googlefonts_qa(cfg)
     announce_finish(cfg, started)
+    return {output.dirname(): output.files(layout[output.name]) for output in wanted}
 
 
-def main(args: list[str] | None = None, version: str | None = None) -> None:
+def main(
+    args: list[str] | None = None, version: str | None = None
+) -> dict[str, list[Path]] | None:
     """CLI entry point used by ``build.py`` and release tasks."""
-    run_command(run_build, args, version)
+    return run_command(run_build, args, version)
 
 
 def clear_build_outputs() -> None:
@@ -125,14 +132,37 @@ def _install_googlefonts_outputs(
             shutil.copy2(staged, temporary)
 
 
+def _output_uses_native(output: Output) -> bool:
+    if isinstance(output, (CJKOutput, NerdFontVariable)):
+        return True
+    if isinstance(output, NerdFont):
+        cfg = getattr(output, "cfg", None)
+        return cfg is None or not cfg.uses_font_patcher()
+    return False
+
+
+def uses_native_accelerator(outputs: list[Output]) -> bool:
+    """Return True when any scheduled output benefits from ``maple_font_native``."""
+    return any(_output_uses_native(output) for output in outputs)
+
+
 def compile_and_postprocess(
     cfg: ResolvedConfig, stale: list[Output], layout: Layout
 ) -> None:
     """Compile and build stale outputs in dependency order, then verify their files."""
+    native_warmed = False
     with create_build_executor(cfg, has_work=bool(stale)) as executor:
         compile_fonts(cfg, stale, executor)
         for group, outputs in groupby(stale, key=attrgetter("group")):
-            group.postprocess_all(list(outputs), layout, executor)
+            group_outputs = list(outputs)
+            if not native_warmed and uses_native_accelerator(group_outputs):
+                load_native_module(
+                    github_mirror=cfg.github_mirror,
+                    allow_download=True,
+                    max_age_seconds=NATIVE_MANIFEST_TTL_SECONDS,
+                )
+                native_warmed = True
+            group.postprocess_all(group_outputs, layout, executor)
     for output in stale:
         require_files(output.files(layout[output.name]), output.name)
 
@@ -173,6 +203,15 @@ def save_build_state(
                 for style in output.configured_styles()
             }
             cache.replace_group(output.name, output.cache_records(), style_files)
+        elif isinstance(output, CJKOutput):
+            if output.base_state(cache).ready:
+                cache.record(
+                    output.name,
+                    outputs.refresh_key(output),
+                    outputs.public_files(output),
+                )
+            else:
+                cache.invalidate([output.name])
         else:
             cache.record(output.name, outputs.key(output), outputs.public_files(output))
     cache.save()

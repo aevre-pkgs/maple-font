@@ -7,18 +7,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from scripts.cjk.resolver import CJKBaseResolver
 from scripts.font_ops.fonttools import save_font_atomic
 from scripts.font_ops.hinting import AutoHintJob, hint_loaded_font
-from scripts.font_ops.merge import merge_ttfonts
+from scripts.font_ops.merge import merge_ttfonts_with_transform
+from scripts.pipeline.format.cjk.base import CJKBaseResolver
 from scripts.pipeline.format.cjk.output import CJKOutput
 from scripts.pipeline.format.cjk.postprocess import (
+    build_cjk_width_transform_spec,
     get_core_static_font_styles,
     get_static_style_name,
     postprocess_cjk_extended_static_font,
 )
 from scripts.pipeline.paths import static_base_name, target_styles
-from scripts.utils.logging import logger, set_log_task
+from scripts.utils.logging import TaskName, log_task, logger
 from scripts.utils.process import run_process_jobs
 
 if TYPE_CHECKING:
@@ -37,24 +38,36 @@ class CJKStaticMergeJob:
     output_dir: str
     font_config: ResolvedConfig
     locale_suffix: str
+    is_nf_propo: bool
     autohint_params: dict[str, Any] | None = None
 
 
 def merge_job(job: CJKStaticMergeJob) -> Path:
-    set_log_task(job.entry.locale_name.lower())
     logger.debug(
         "Merge cached CJK static font: locale=%s, style=%s",
         job.entry.display_name,
         job.style_compact,
     )
-    font = merge_ttfonts(
+    transform_spec = (
+        None
+        if job.entry.build_config.narrowed_glyph_width_config
+        else build_cjk_width_transform_spec(job.font_config, job.entry.common_options)
+    )
+    font, fused_transform = merge_ttfonts_with_transform(
         base_font_path=job.core_path,
         extra_font_path=job.cjk_base_path,
         remove_extra_overlaps=True,
+        transform_config=transform_spec,
     )
     try:
         postscript_name = postprocess_cjk_extended_static_font(
-            font, job.entry, job.font_config, job.style_compact, job.locale_suffix
+            font,
+            job.entry,
+            job.font_config,
+            job.style_compact,
+            job.locale_suffix,
+            is_nf_propo=job.is_nf_propo,
+            skip_cjk_transform=fused_transform,
         )
         output_path = Path(job.output_dir) / f"{postscript_name}.ttf"
         if job.autohint_params is not None:
@@ -63,7 +76,9 @@ def merge_job(job: CJKStaticMergeJob) -> Path:
             )
         else:
             save_font_atomic(font, output_path)
-        logger.info("Saved CJK static font to %s", output_path)
+        log_task(TaskName.CJK, task_label=job.entry.locale_name.lower()).info(
+            "Saved CJK static font to %s", output_path
+        )
         return output_path
     finally:
         font.close()
@@ -136,7 +151,9 @@ class CJKStatic(CJKOutput):
             profiles.append((out, profile_cfg, core_fonts))
 
         required = sorted({style for _, _, fonts in profiles for style, _ in fonts})
-        base = CJKBaseResolver(cfg, executor).resolve_static_base(entry, required)
+        base = CJKBaseResolver(
+            cfg, executor, cache=outputs[0].cache, memo=outputs[0].memo
+        ).resolve_static_base(entry, required)
         cjk_fonts = load_cjk_static_fonts(base.static_dir, base.static_file_prefix)
         missing = [style for style in required if style not in cjk_fonts]
         if missing:
@@ -167,6 +184,7 @@ class CJKStatic(CJKOutput):
                     output_dir=str(output_dir),
                     font_config=profile_cfg,
                     locale_suffix=out.locale,
+                    is_nf_propo=out.is_nf_propo,
                     autohint_params=autohint,
                 )
                 for style, core_path in core_fonts

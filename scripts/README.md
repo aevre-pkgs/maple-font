@@ -28,7 +28,7 @@ For a maintenance task, start at [`task/__init__.py`](task/__init__.py). For exa
 | Configuration          | `config/base.py`, `config/resolver.py`, `config/normalize.py` | Define the build model, load JSON and normalize values. |
 | CLI and selection      | `config/cli/args.py`, `config/cli/overrides.py`, `config/cjk.py` | Parse flags, apply CLI overrides, check conflicts and resolve built-in or custom CJK entries. |
 | CJK configuration      | `cjk/config/`, `cjk/cli.py`, `cjk/masters.py`, `cjk/paths.py` | Parse a CJK base definition, validate source masters and derive locale-specific paths. |
-| CJK base resolution    | `cjk/resolver.py`, `cjk/assets.py`, `cjk/cache.py`                 | Resolve reusable bases with validated archive installation and static/variable/source fallback.                                              |
+| CJK base resolution    | `pipeline/format/cjk/base.py`, `cjk/assets.py`, `cjk/archive.py`   | Resolve reusable bases with validated archive installation, content-based local reuse, and static/variable/source fallback.                  |
 | Build flow             | [`pipeline/main.py`](pipeline/main.py), `pipeline/selection.py`, `pipeline/command.py` | `run_build()` lists the steps; `OutputPlanner` chooses what to build; `run_command()` handles arguments, logging and failures. |
 | Cache                  | `pipeline/cache.py`, `utils/files.py`                              | `BuildCache`, `CompileCache`, and `InstanceUfoCache`: make-style freshness from config keys and modification times. |
 | Output types           | `pipeline/output.py`, `pipeline/paths.py`, `pipeline/format/` | One `Output` subclass per type, grouped by shared inputs. |
@@ -36,10 +36,11 @@ For a maintenance task, start at [`task/__init__.py`](task/__init__.py). For exa
 | gftools and post-processing | `pipeline/compiler/`, `pipeline/format/compiled_base.py` | Preprocess sources (`sources.py`), compile with gftools once (`gftools.py`) for Variable, TTF and OTF, then postprocess with Maple metadata. |
 | Nerd Font glyphs       | `pipeline/format/nerd_font/`, `font_ops/nerd_font.py`              | `source.py` gets glyphs from a prebuilt base or FontPatcher. |
 | CJK integration        | `pipeline/format/cjk/`, `cjk/`                                     | `pipeline/format/cjk/` supports merging bases into Maple or NF fonts; `cjk/` builds and resolves the bases. |
-| Shared font operations | `font_ops/` (`designspace.py`, `variable.py`, etc.)                               | Keep Designspace prep, naming, hinting, metrics, glyph transforms, OpenType edits, merging, subsetting, and FontTools boundaries reusable.   |
-| OpenType features      | `feature/`                                                         | Generate and apply rules; checked-in `.fea` files live under `sources/features/`.                                                            |
+| Shared font operations | `font_ops/` (`designspace.py`, `variable.py`, etc.)                               | Keep Designspace prep, naming, hinting, metrics, glyph transforms, OpenType edits, merging, subsetting, and FontTools boundaries reusable; dispatches NF/CJK kernels to `maple_font_native` when available. |
+| OpenType features      | `feature/`                                                         | Generate and apply rules; checked-in `.fea` files and `metadata.json` live under `sources/features/`.                                                            |
 | Task adapters          | `task/` (`matrix.py`, etc.)                                        | Keep repository maintenance workflows (`nf`, `fea`, `designspace`, `release`, `cjk`, `publish`) and the release matrix separate from builds. |
-| Infrastructure         | `utils/`                                                           | Provide filesystem, process, archive, download, logging, error, and version helpers.                                                         |
+| Infrastructure         | `utils/` (`native.py`, etc.)                                       | Provide filesystem, process, archive, download, logging, error, version, and on-demand `build-font-wheel` native accelerator loading (`MAPLE_NO_NATIVE=1` disables). |
+| Rust & website         | `../crates/`, `../website/`                                        | Shared `fontoxide` patching/CJK workspace (`crates/README.md`) and SolidJS + WASM `/playground` site built with `--base=/maple-font/`. |
 
 ## Build lifecycle
 

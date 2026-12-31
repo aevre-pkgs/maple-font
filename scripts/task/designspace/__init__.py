@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,8 +14,8 @@ from scripts.task.designspace.convert import (
     infer_source_style,
     prepare_static_source,
 )
-from scripts.utils.files import write_json
-from scripts.utils.logging import TaskName, log_task, logger
+from scripts.utils.files import TEMP_DIR, staging_dir, write_json
+from scripts.utils.logging import designspace_log, logger
 
 if TYPE_CHECKING:
     import argparse
@@ -191,7 +190,7 @@ class DesignspaceTask(Task):
         existing_paths = _existing_generated_paths(glyphs_paths, output_dir)
         prepared_list: list[PreparedGlyphsSource] = []
         for glyphs_path in glyphs_paths:
-            log_task(TaskName.DESIGNSPACE, "Converting %s", glyphs_path.name)
+            designspace_log.info("Converting %s", glyphs_path.name)
             style = infer_source_style(glyphs_path)
             feature_source = generate_fea_string(
                 is_italic=style == "italic",
@@ -208,8 +207,7 @@ class DesignspaceTask(Task):
             )
         prepared_sources = tuple(prepared_list)
         validate_source_reports(prepared_sources)
-        with tempfile.TemporaryDirectory(prefix=".designspace-", dir=output_dir) as tmp:
-            staging_dir = Path(tmp)
+        with staging_dir(TEMP_DIR / "designspace") as staged_root:
             staged_paths: list[Path] = []
             seen_names: set[str] = set()
             for prepared in prepared_sources:
@@ -218,7 +216,7 @@ class DesignspaceTask(Task):
                 ).name.replace("[wght]", "")
                 designspace_path = write_designspace_source(
                     prepared,
-                    staging_dir,
+                    staged_root,
                     designspace_name,
                 )
                 DesignSpaceDocument.fromfile(designspace_path)

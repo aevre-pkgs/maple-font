@@ -12,7 +12,7 @@
 @C = [C c];
 @D = [D d];
 @E = [E e];
-@F = [F f];
+@F = [F f f.cv11];
 @G = [G g g.cv05];
 @H = [H h];
 @I = [I i i.cv03 i.cv06];
@@ -24,15 +24,15 @@
 @O = [O o];
 @P = [P p];
 @Q = [Q q Q.cv01];
-@R = [R r];
+@R = [R r r.cv08];
 @S = [S s];
 @T = [T t];
-@U = [U u];
+@U = [U u u.cv12];
 @V = [V v];
 @W = [W w];
 @X = [X x];
-@Y = [Y y y.cv13];
-@Z = [Z z];
+@Y = [Y y Y.cv13 y.cv13];
+@Z = [Z z Z.cv10 z.cv10];
 @Var = [underscore underscore_underscore.liga @A @B @C @D @E @F @G @H @I @J @K @L @M @N @O @P @Q @R @S @T @U @V @W @X @Y @Z @Digit];
 @HexLetter = [@A @B @C @D @E @F];
 
@@ -49,6 +49,10 @@ languagesystem latn TRK;
 languagesystem latn ROM;
 languagesystem latn MOL;
 languagesystem latn CAT;
+languagesystem latn NLD;
+languagesystem cyrl dflt;
+languagesystem cyrl BGR;
+languagesystem cyrl SRB;
 languagesystem hani ZHH;
 languagesystem hani ZHT;
 languagesystem latn ZHH;
@@ -1223,7 +1227,7 @@ feature calt {
   # <==
   lookup less_equal_equal.liga {
     ignore sub [less equal] less' equal equal;
-    ignore sub less' equal equal [equal greater less];
+    ignore sub less' equal equal [equal greater less bar];
     ignore sub parenleft @Question less' equal equal;
     sub SPC SPC equal' by less_equal_equal.liga;
     sub SPC equal' equal by SPC;
@@ -1232,7 +1236,7 @@ feature calt {
 
   # ==>
   lookup equal_equal_greater.liga {
-    ignore sub [bracketleft equal greater less] equal' equal greater;
+    ignore sub [bracketleft equal greater less bar] equal' equal greater;
     ignore sub equal' equal greater [greater equal];
     ignore sub parenleft @Question less equal' equal greater;
     ignore sub parenleft @Question equal' equal greater;
@@ -1391,7 +1395,7 @@ feature calt {
     sub bar' equal by SPC;
   } bar_equal.liga;
 
-  # <=> <==> <== ==> => <=| |=> =<= =>= ======= >=< := =: :=: =:=
+  # <=> <==> <== ==> => <=| |=> =<= =>= ======= := =: :=: =:=
   lookup infinite_equal {
     @EqualStart = [equal.sta.seq equal.mid.seq];
     ignore sub exclam' equal equal;
@@ -1410,6 +1414,9 @@ feature calt {
     ignore sub greater equal' equal equal less slash;
     ignore sub greater equal equal' equal SPC less_slash.liga;
     ignore sub greater equal equal' equal less slash;
+    sub @EqualStart greater' equal less by greater_equal.mid.seq;
+    sub greater' equal less equal by greater_equal.sta.seq;
+    ignore sub greater' equal less;
     sub [less_equal.sta.seq less_equal.mid.seq greater_equal.sta.seq greater_equal.mid.seq bar_equal.sta.seq bar_equal.mid.seq @EqualStart] equal' [less greater bar equal] by equal.mid.seq;
     sub [less_equal.sta.seq less_equal.mid.seq greater_equal.sta.seq greater_equal.mid.seq bar_equal.sta.seq bar_equal.mid.seq @EqualStart] equal' by equal.end.seq;
     sub @EqualStart less' equal by less_equal.mid.seq;
@@ -1723,6 +1730,8 @@ feature calt {
 
   @BgJ = [J.bg J.bg.cv07];
   @BgQ = [Q.bg Q.bg.cv01];
+  @BgY = [Y.bg Y.bg.cv13];
+  @BgZ = [Z.bg Z.bg.cv10];
 
   # [TRACE]
   lookup tag_trace {

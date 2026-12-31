@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/maple-font-core",
+    "crates/maple-font-wasm",
+    "crates/maple-font-py",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.100"
+
+[workspace.dependencies]
+fontoxide-ttlib = { version = "0.2.1", default-features = false }
+fontoxide-pens = "0.2.1"
+fontoxide-cu2qu = "0.2.1"
+fontoxide-varlib = { version = "0.2.1", default-features = false }
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+pyo3 = "0.30"
+
+[profile.release]
+lto = true
+opt-level = "s"
+codegen-units = 1
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+strip = true
+panic = "abort"

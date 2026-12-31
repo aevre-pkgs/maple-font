@@ -1,0 +1,202 @@
+name: Deploy Website to GitHub Pages
+
+on:
+  push:
+    branches:
+      - "variable"
+    paths:
+      - "website/**"
+      - "sources/MapleMono-*.ufo/**"
+      - "sources/*.designspace"
+      - "sources/config.yaml"
+      - "sources/features/**"
+      - "sources/MapleMono-NF-Base*.ttf"
+      - "config.json"
+      - "scripts/cjk/feature_filter.py"
+      - "scripts/feature/**"
+      - "crates/maple-font-core/**"
+      - "crates/maple-font-wasm/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    branches:
+      - "variable"
+    paths:
+      - "website/**"
+      - "sources/MapleMono-*.ufo/**"
+      - "sources/*.designspace"
+      - "sources/config.yaml"
+      - "sources/features/**"
+      - "sources/MapleMono-NF-Base*.ttf"
+      - "config.json"
+      - "scripts/cjk/feature_filter.py"
+      - "scripts/feature/**"
+      - "crates/maple-font-core/**"
+      - "crates/maple-font-wasm/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/pages.yml"
+  workflow_run:
+    workflows: ["Update CJK Base Fonts"]
+    types: [completed]
+    branches:
+      - "variable"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "pages-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: >-
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
+      (github.event_name != 'release' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v')))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'release' && 'variable' || github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Sync Python environment
+        run: uv sync --locked --no-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-opt
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends binaryen
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "pnpm"
+          cache-dependency-path: "website/pnpm-lock.yaml"
+
+      - name: Cache built Latin variable WOFF2 fonts
+        id: latin-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            website/public/fonts/MapleMono*-VF.woff2
+          key: latin-vf-woff2-${{ hashFiles('sources/MapleMono-*.ufo/**', 'sources/*.designspace', 'sources/config.yaml', 'sources/features/**', 'scripts/feature/**', 'scripts/font_ops/**', 'scripts/pipeline/**', 'scripts/config/**', 'config.json', 'pyproject.toml', 'uv.lock') }}
+
+      - name: Cache CJK variable base fonts
+        id: cjk-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            sources/cjk/cn/MapleMono-CN-VF.ttf
+            sources/cjk/cn/MapleMono-CN-Italic-VF.ttf
+            sources/cjk/tc/MapleMono-TC-VF.ttf
+            sources/cjk/tc/MapleMono-TC-Italic-VF.ttf
+            sources/cjk/jp/MapleMono-JP-VF.ttf
+            sources/cjk/jp/MapleMono-JP-Italic-VF.ttf
+            sources/cjk/kr/MapleMono-KR-VF.ttf
+            sources/cjk/kr/MapleMono-KR-Italic-VF.ttf
+          key: cjk-base-vf-${{ hashFiles('sources/cjk/*/variable-*.sha256') }}
+
+      - name: Download and verify CJK variable base fonts
+        if: steps.cjk-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cjk-base-zips
+          for locale in cn tc jp kr; do
+            archive="/tmp/cjk-base-zips/${locale}-base-variable.zip"
+            gh release download cjk-base \
+              --repo "$GITHUB_REPOSITORY" \
+              --pattern "${locale}-base-variable.zip" \
+              --output "$archive" \
+              --clobber
+            uv run task.py cjk cache-validate \
+              --archive "$archive" \
+              --hash "sources/cjk/${locale}/variable-${locale}.sha256" \
+              --kind variable
+            unzip -qo "$archive" -d "sources/cjk/${locale}"
+          done
+          rm -rf /tmp/cjk-base-zips
+
+      - name: Install website dependencies
+        working-directory: website
+        run: pnpm install --frozen-lockfile
+
+      - name: Build fontoxide WASM bundle
+        working-directory: website
+        run: pnpm run build:wasm
+
+      - name: Build fonts for website
+        working-directory: website
+        run: |
+          if [ "${{ steps.latin-cache.outputs.cache-hit }}" = "true" ]; then
+            pnpm run build:fonts --latin-source keep
+          else
+            pnpm run build:fonts --latin-source build
+          fi
+
+      - name: Fetch release asset metadata from GitHub API
+        working-directory: website
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: pnpm run fetch:releases
+
+      - name: Typecheck website
+        working-directory: website
+        run: pnpm run typecheck
+
+      - name: Build website
+        working-directory: website
+        run: pnpm exec vite build
+
+      - name: Prepare GitHub Pages routes
+        working-directory: website/dist/client
+        shell: bash
+        run: |
+          touch .nojekyll
+          # Pages serves /route from route.html, but /route/ needs route/index.html.
+          shopt -s globstar
+          for page in **/*.html; do
+            case "$page" in index.html|*/index.html|404.html) continue ;; esac
+            install -D -m 644 "$page" "${page%.html}/index.html"
+          done
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: website/dist/client
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from scripts.cjk.cache import (
+from scripts.cjk.archive import (
     ArchiveDigestMismatch,
     published_digest,
     static_hash_path,
@@ -14,9 +13,12 @@ from scripts.cjk.cache import (
     verify_variable_archive,
 )
 from scripts.utils.downloads import download_zip_and_extract
-from scripts.utils.logging import logger
+from scripts.utils.files import TEMP_DIR, staging_dir
+from scripts.utils.logging import build_log
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from scripts.cjk.config.models import CJKBuildConfig
     from scripts.config.base import ResolvedCJKBuildEntry
     from scripts.config.normalize import BuiltinCJKLocaleId
@@ -32,7 +34,7 @@ def _quarantine_stale_archive(path: Path) -> None:
         if not stale.exists() and not path.is_symlink():
             path.rename(stale)
     except OSError as error:
-        logger.debug("Cannot move stale archive %s: %s", path, error)
+        build_log.debug("Cannot move stale archive %s: %s", path, error)
 
 
 def install_files(staged: Path, targets: list[Path]) -> None:
@@ -79,8 +81,16 @@ def static_style_names(static_dir: Path, prefix: str) -> set[str]:
 class CJKBaseArchiveStore:
     """Install validated local or remote CJK base archives into their output paths."""
 
-    def __init__(self, github_mirror: str) -> None:
+    def __init__(
+        self,
+        github_mirror: str,
+        *,
+        on_before_replace_variable: Callable[[CJKBuildConfig], None] | None = None,
+        on_before_replace_static: Callable[[CJKBuildConfig], None] | None = None,
+    ) -> None:
         self.github_mirror = github_mirror
+        self.on_before_replace_variable = on_before_replace_variable
+        self.on_before_replace_static = on_before_replace_static
 
     def _install_static_archive(
         self,
@@ -99,10 +109,10 @@ class CJKBaseArchiveStore:
                 raise ValueError("Static archive lacks requested styles")
 
         output_dir.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(
-            prefix=f".{output_dir.name}-static-", dir=output_dir.parent
+        with staging_dir(
+            TEMP_DIR / "cjk" / f"{output_dir.name}-static"
         ) as temporary_dir:
-            extracted_dir = Path(temporary_dir) / "files"
+            extracted_dir = temporary_dir / "files"
             if not download_zip_and_extract(
                 f"{config.locale_name} static CJK base font",
                 url,
@@ -116,8 +126,10 @@ class CJKBaseArchiveStore:
             # Let local digest mismatches reach the quarantine handler.
             if url is None:
                 validate(extracted_dir, archive)
+            if self.on_before_replace_static is not None:
+                self.on_before_replace_static(config)
             if output_dir.exists():
-                backup_dir = Path(temporary_dir) / "backup"
+                backup_dir = temporary_dir / "backup"
                 output_dir.replace(backup_dir)
                 try:
                     extracted_dir.replace(output_dir)
@@ -147,10 +159,10 @@ class CJKBaseArchiveStore:
             )
 
         output_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(
-            prefix=f".{output_dir.name}-variable-", dir=output_dir
+        with staging_dir(
+            TEMP_DIR / "cjk" / f"{output_dir.name}-variable"
         ) as temporary_dir:
-            extracted_dir = Path(temporary_dir) / "files"
+            extracted_dir = temporary_dir / "files"
             if not download_zip_and_extract(
                 f"{config.locale_name} variable CJK base font",
                 url,
@@ -163,6 +175,8 @@ class CJKBaseArchiveStore:
                 return False
             if url is None:
                 validate(extracted_dir, archive)
+            if self.on_before_replace_variable is not None:
+                self.on_before_replace_variable(config)
             install_files(extracted_dir, list(expected_paths))
         return True
 
@@ -219,7 +233,7 @@ class CJKBaseArchiveStore:
                     and isinstance(error, ArchiveDigestMismatch)
                 ):
                     _quarantine_stale_archive(archive)
-                logger.warning(
+                build_log.warning(
                     "Invalid CJK base archive: %s: %s", url or archive, error
                 )
                 return False
@@ -227,7 +241,7 @@ class CJKBaseArchiveStore:
         if remote is not True:
             for archive in dict.fromkeys((managed, Path.cwd() / filename)):
                 if archive.is_file() and install(archive):
-                    logger.info("Reuse local CJK base archive: %s", archive)
+                    build_log.info("Reuse local CJK base archive: %s", archive)
                     return True
         if remote is False:
             return False

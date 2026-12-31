@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -11,14 +12,15 @@ from scripts.font_ops.names import (
     update_font_names,
 )
 from scripts.font_ops.variable import (
-    drop_font_tables,
     merge_masters_into_vf,
+    merge_masters_into_vf_from_paths,
     recalculate_font_metrics,
 )
 from scripts.pipeline.format.nerd_font.source import (
     asset_inputs,
     ensure_font_patcher_available,
     load_nerd_font_variable_source,
+    nerd_font_variable_source_path,
 )
 from scripts.pipeline.output import Output
 from scripts.pipeline.paths import (
@@ -29,11 +31,9 @@ from scripts.pipeline.paths import (
     variable_paths,
 )
 from scripts.utils.logging import (
-    TaskName,
-    log_task,
     log_task_complete,
     logger,
-    set_log_task,
+    nerd_font_log,
 )
 from scripts.utils.process import run_process_jobs
 
@@ -56,48 +56,57 @@ class NerdFontVariableBuildJob:
 
 
 def build_nf_variable_job(job: NerdFontVariableBuildJob) -> Path:
-    set_log_task("nerd-font")
     logger.debug(
         "Build variable Nerd Font: source=%s, output=%s",
         job.variable_path.name,
         job.output_path,
     )
-    font = load_font(job.variable_path, decompile=True)
-    try:
+    prebuilt_nf_path = nerd_font_variable_source_path(job.font_config)
+    if prebuilt_nf_path is not None:
+        font, _, _ = merge_masters_into_vf_from_paths(
+            job.variable_path,
+            prebuilt_nf_path,
+            prebuilt_nf_path,
+            prebuilt_nf_path,
+        )
+        assert font is not None
+        source = None
+    else:
+        font = load_font(job.variable_path, decompile=True)
         source = load_nerd_font_variable_source(
             job.font_config, job.layout, job.static_source_path
         )
-        try:
+    try:
+        if source is not None:
             merge_masters_into_vf(font, source, source, source)
-            drop_font_tables(font, ("HVAR", "VVAR"))
-            recalculate_font_metrics(font)
+        recalculate_font_metrics(font)
 
-            symbol = job.font_config.get_nf_variant().symbol
-            style_name = "Italic" if job.is_italic else "Regular"
-            postscript_prefix = f"{job.font_config.family_name_compact}-{symbol}"
-            update_font_names(
-                font=font,
-                font_config=job.font_config,
-                family_name=f"{job.font_config.family_name} {symbol}",
-                style_name=style_name,
-                full_name=f"{job.font_config.family_name} {symbol} {style_name}",
-                postscript_name=f"{postscript_prefix}-{style_name}",
-                is_skip_subfamily=True,
-                variable=True,
-            )
-            normalize_googlefonts_variable_names(font, italic=job.is_italic)
-            if job.font_config.get_nf_suffix() == "Propo":
-                if "post" in font:
-                    font.table("post").isFixedPitch = False
-                if "OS/2" in font:
-                    panose = font.table("OS/2").panose
-                    panose.bProportion = 0
-                    panose.bSpacing = 0
-            save_font_atomic(font, job.output_path)
-            logger.info("Saved variable Nerd Font to %s", job.output_path)
-        finally:
-            source.close()
+        symbol = job.font_config.get_nf_variant().symbol
+        style_name = "Italic" if job.is_italic else "Regular"
+        postscript_prefix = f"{job.font_config.family_name_compact}-{symbol}"
+        update_font_names(
+            font=font,
+            font_config=job.font_config,
+            family_name=f"{job.font_config.family_name} {symbol}",
+            style_name=style_name,
+            full_name=f"{job.font_config.family_name} {symbol} {style_name}",
+            postscript_name=f"{postscript_prefix}-{style_name}",
+            is_skip_subfamily=True,
+            variable=True,
+        )
+        normalize_googlefonts_variable_names(font, italic=job.is_italic)
+        if job.font_config.get_nf_suffix() == "Propo":
+            if "post" in font:
+                font.table("post").isFixedPitch = False
+            if "OS/2" in font:
+                panose = font.table("OS/2").panose
+                panose.bProportion = 0
+                panose.bSpacing = 0
+        save_font_atomic(font, job.output_path)
+        nerd_font_log.info("Saved variable Nerd Font to %s", job.output_path)
     finally:
+        if source is not None:
+            source.close()
         font.close()
     return job.output_path
 
@@ -112,7 +121,7 @@ class NerdFontVariable(Output):
 
     def deps(self) -> tuple[str, ...]:
         # FontPatcher patches a static Regular and Italic, then merges them in.
-        if self.cfg.nerd_font.uses_font_patcher():
+        if self.cfg.uses_font_patcher():
             return ("variable", static_base_name(self.cfg))
         return ("variable",)
 
@@ -130,13 +139,14 @@ class NerdFontVariable(Output):
 
     def postprocess(self, layout: Layout, executor: Executor) -> None:
         cfg = self.cfg
-        started_at = log_task(TaskName.NERD_FONT, "Build variable Nerd Font outputs")
+        started_at = time.monotonic()
+        nerd_font_log.info("Build variable Nerd Font outputs")
         vf_paths = variable_paths(layout["variable"], cfg.family_name_compact)
         require_files(vf_paths, "variable Nerd Font input")
 
         # Regular and Italic FontPatcher sources, in the same order as the variable fonts.
         static_sources: list[Path | None] = [None] * len(vf_paths)
-        if cfg.nerd_font.uses_font_patcher():
+        if cfg.uses_font_patcher():
             static_dir = layout[static_base_name(cfg)]
             statics = static_paths(static_dir, cfg.family_name_compact, cfg)
             static_sources = [

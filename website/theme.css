@@ -1,0 +1,646 @@
+:root,
+[data-surface='light'] {
+  /* Surfaces & borders */
+  --bg-rgb: 247 245 240;
+  --bg: rgb(var(--bg-rgb));
+  --surface-rgb: 241 238 231;
+  --surface: rgb(var(--surface-rgb));
+  --surface-elevated-rgb: 250 248 244;
+  --surface-elevated: rgb(var(--surface-elevated-rgb));
+  --border-rgb: 227 221 210;
+  --border: rgb(var(--border-rgb));
+  --un-default-border-color: var(--border);
+  --border-strong-rgb: 212 205 192;
+  --border-strong: rgb(var(--border-strong-rgb));
+  --backdrop: rgb(0 0 0 / 0.45);
+
+  /* Ink & text */
+  --ink-rgb: 24 23 21;
+  --ink: rgb(var(--ink-rgb));
+  --muted: rgb(102 97 89);
+  --subtle-rgb: 111 105 94;
+  --subtle: rgb(var(--subtle-rgb));
+
+  /* Brand & semantic accents */
+  --accent-rgb: 217 93 57;
+  --accent: rgb(var(--accent-rgb));
+  --accent-ink: rgb(176 60 28);
+  --accent-soft: rgb(var(--accent-rgb) / 0.12);
+  --accent-line: rgb(var(--accent-rgb) / 0.42);
+  --accent-alt-rgb: 79 111 82;
+  --accent-alt: rgb(var(--accent-alt-rgb));
+  --accent-alt-soft: rgb(var(--accent-alt-rgb) / 0.11);
+  --danger-rgb: 185 48 38;
+  --danger: rgb(var(--danger-rgb));
+  --danger-soft: rgb(var(--danger-rgb) / 0.1);
+  --danger-ink: rgb(166 38 30);
+  --warning-rgb: 176 108 12;
+  --warning: rgb(var(--warning-rgb));
+  --warning-soft: rgb(var(--warning-rgb) / 0.12);
+  --warning-ink: rgb(138 79 4);
+
+  /* Syntax highlighting (archival warm light) */
+  --syn-keyword: rgb(181 69 42);
+  --syn-func-rgb: 44 95 138;
+  --syn-func: rgb(var(--syn-func-rgb));
+  --syn-type-rgb: 138 90 25;
+  --syn-type: rgb(var(--syn-type-rgb));
+  --syn-string: rgb(61 107 71);
+  --syn-number: rgb(124 77 140);
+  --syn-comment: rgb(111 105 94);
+  --syn-punct: rgb(109 102 92);
+  --syn-accent: rgb(201 82 49);
+
+  /* Preset diff highlight */
+  --diff-default-bg: rgb(var(--accent-rgb) / 0.16);
+  --diff-default-ink: rgb(185 68 34);
+  --diff-normal-bg: rgb(var(--accent-alt-rgb) / 0.16);
+  --diff-normal-ink: rgb(53 89 57);
+
+  /* Unified segmented / tab indicator */
+  --pill-track-bg: rgb(235 230 220);
+  --pill-track-border: rgb(215 208 195);
+  --pill-active-bg: rgb(253 251 247);
+  --pill-active-border: rgb(197 189 176);
+
+  /* Primary accent action / solid badge */
+  --cta-bg: rgb(171 66 38);
+  --cta-ink: rgb(250 248 244);
+  --cta-border: var(--cta-bg);
+
+  /* Elevation scale */
+  --shadow-card: 0 1px 0 rgb(0 0 0 / 0.02);
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 0.08);
+  --shadow-pop: 0 10px 28px rgb(0 0 0 / 0.18);
+  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 0.28);
+
+  /* Border-radius scale (concentric: lg 16 -> md 12 -> sm 8 -> xs 4) */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  /* Layout */
+  --header-height: 64px;
+  --card-px: 1rem;
+  --card-border-w: 1px;
+  --text-inset: calc(var(--card-px) + var(--card-border-w));
+  color-scheme: light;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --card-px: 1.5rem;
+  }
+}
+
+.dark,
+[data-surface='dark'] {
+  /* Surfaces & borders */
+  --bg-rgb: 22 21 19;
+  --bg: rgb(var(--bg-rgb));
+  --surface-rgb: 29 27 24;
+  --surface: rgb(var(--surface-rgb));
+  --surface-elevated-rgb: 35 32 28;
+  --surface-elevated: rgb(var(--surface-elevated-rgb));
+  --border-rgb: 43 40 36;
+  --border: rgb(var(--border-rgb));
+  --un-default-border-color: var(--border);
+  --border-strong-rgb: 59 54 48;
+  --border-strong: rgb(var(--border-strong-rgb));
+  --backdrop: rgb(0 0 0 / 0.58);
+
+  /* Ink & text */
+  --ink-rgb: 236 232 223;
+  --ink: rgb(var(--ink-rgb));
+  --muted: rgb(161 154 142);
+  --subtle-rgb: 145 137 125;
+  --subtle: rgb(var(--subtle-rgb));
+
+  /* Brand & semantic accents */
+  --accent-rgb: 224 110 77;
+  --accent: rgb(var(--accent-rgb));
+  --accent-ink: rgb(243 161 136);
+  --accent-soft: rgb(var(--accent-rgb) / 0.18);
+  --accent-line: rgb(var(--accent-rgb) / 0.48);
+  --accent-alt-rgb: 143 166 142;
+  --accent-alt: rgb(var(--accent-alt-rgb));
+  --accent-alt-soft: rgb(var(--accent-alt-rgb) / 0.16);
+  --danger-rgb: 224 96 85;
+  --danger: rgb(var(--danger-rgb));
+  --danger-soft: rgb(var(--danger-rgb) / 0.16);
+  --danger-ink: rgb(244 152 144);
+  --warning-rgb: 229 174 78;
+  --warning: rgb(var(--warning-rgb));
+  --warning-soft: rgb(var(--warning-rgb) / 0.16);
+  --warning-ink: rgb(240 200 120);
+
+  /* Syntax highlighting (warm dark charcoal) */
+  --syn-keyword: rgb(232 131 107);
+  --syn-func-rgb: 130 178 217;
+  --syn-func: rgb(var(--syn-func-rgb));
+  --syn-type-rgb: 229 192 123;
+  --syn-type: rgb(var(--syn-type-rgb));
+  --syn-string: rgb(157 194 140);
+  --syn-number: rgb(198 154 214);
+  --syn-comment: rgb(140 132 120);
+  --syn-punct: rgb(166 159 146);
+  --syn-accent: rgb(235 138 110);
+
+  /* Preset diff highlight */
+  --diff-default-bg: rgb(var(--accent-rgb) / 0.24);
+  --diff-default-ink: rgb(243 161 136);
+  --diff-normal-bg: rgb(var(--accent-alt-rgb) / 0.22);
+  --diff-normal-ink: rgb(182 209 181);
+
+  /* Unified segmented / tab indicator */
+  --pill-track-bg: rgb(30 28 25);
+  --pill-track-border: rgb(51 47 41);
+  --pill-active-bg: rgb(54 49 43);
+  --pill-active-border: rgb(82 75 66);
+
+  /* Primary accent action / solid badge */
+  --cta-bg: var(--accent);
+  --cta-ink: rgb(24 23 21);
+  --cta-border: var(--cta-bg);
+
+  /* Elevation scale */
+  --shadow-card: 0 1px 0 rgb(0 0 0 / 0.2);
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-pop: 0 10px 28px rgb(0 0 0 / 0.45);
+  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 0.55);
+
+  color-scheme: dark;
+}
+
+:root {
+  --font-cjk-fallback: 'PingFang SC', 'Microsoft YaHei', 'Hiragino Maru Gothic ProN', 'PingFang TC',
+    'Hiragino Sans', 'Apple SD Gothic Neo';
+  --font-cjk-chain: var(--font-cjk-fallback);
+  --font-cjk-nr-chain: var(--font-cjk-fallback);
+  --font-cjk-sl-chain: var(--font-cjk-fallback);
+  --font-mono: 'Maple Mono VF', var(--font-cjk-chain), ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, var(--font-cjk-fallback), monospace;
+  --font-mono-nr: 'Maple Mono NR VF', 'Maple Mono VF', var(--font-cjk-nr-chain),
+    var(--font-cjk-chain), ui-monospace, SFMono-Regular, var(--font-cjk-fallback), monospace;
+  --font-mono-sl: 'Maple Mono SL VF', 'Maple Mono VF', var(--font-cjk-sl-chain),
+    var(--font-cjk-chain), ui-monospace, SFMono-Regular, var(--font-cjk-fallback), monospace;
+  --font-sans: var(--font-mono);
+}
+
+html[lang='zh-TW'] {
+  --font-cjk-fallback: 'PingFang TC', 'Microsoft JhengHei', 'PingFang SC', 'Hiragino Maru Gothic ProN',
+    'Hiragino Sans', 'Apple SD Gothic Neo';
+}
+
+html[lang='ja'] {
+  --font-cjk-fallback: 'Hiragino Maru Gothic ProN', 'Hiragino Sans', 'PingFang SC', 'PingFang TC',
+    'Apple SD Gothic Neo', 'Microsoft YaHei';
+}
+
+html[lang='ko'] {
+  --font-cjk-fallback: 'Apple SD Gothic Neo', 'PingFang SC', 'PingFang TC',
+    'Hiragino Maru Gothic ProN', 'Hiragino Sans', 'Microsoft YaHei';
+}
+
+/* Activate shared + locale Maple Mono CJK chains only on English pages (showcase only)
+   or after the user confirms loading the locale CJK subset, avoiding mixed-font text. */
+html[lang='en'] {
+  --font-cjk-chain: 'Maple Mono CJK CN', 'Maple Mono CJK TC',
+    'Maple Mono CJK JP', 'Maple Mono CJK KR';
+  --font-cjk-nr-chain: 'Maple Mono CJK CN NR', 'Maple Mono CJK TC NR',
+    'Maple Mono CJK JP NR', 'Maple Mono CJK KR NR';
+  --font-cjk-sl-chain: 'Maple Mono CJK CN SL', 'Maple Mono CJK TC SL',
+    'Maple Mono CJK JP SL', 'Maple Mono CJK KR SL';
+}
+
+/* Put the active locale subset (which carries both normal and true italic faces)
+   ahead of normal-only shared subsets so italic runs never mix faux-oblique and true italic. */
+html[data-cjk-loaded] {
+  --font-cjk-chain: 'Maple Mono CJK Subset', 'Maple Mono CJK CN', 'Maple Mono CJK TC',
+    'Maple Mono CJK JP', 'Maple Mono CJK KR';
+  --font-cjk-nr-chain: 'Maple Mono CJK Subset NR', 'Maple Mono CJK CN NR', 'Maple Mono CJK TC NR',
+    'Maple Mono CJK JP NR', 'Maple Mono CJK KR NR';
+  --font-cjk-sl-chain: 'Maple Mono CJK Subset SL', 'Maple Mono CJK CN SL', 'Maple Mono CJK TC SL',
+    'Maple Mono CJK JP SL', 'Maple Mono CJK KR SL';
+}
+
+html[data-cjk-loaded][lang='zh-TW'] {
+  --font-cjk-chain: 'Maple Mono CJK Subset', 'Maple Mono CJK TC', 'Maple Mono CJK CN',
+    'Maple Mono CJK JP', 'Maple Mono CJK KR';
+  --font-cjk-nr-chain: 'Maple Mono CJK Subset NR', 'Maple Mono CJK TC NR', 'Maple Mono CJK CN NR',
+    'Maple Mono CJK JP NR', 'Maple Mono CJK KR NR';
+  --font-cjk-sl-chain: 'Maple Mono CJK Subset SL', 'Maple Mono CJK TC SL', 'Maple Mono CJK CN SL',
+    'Maple Mono CJK JP SL', 'Maple Mono CJK KR SL';
+}
+
+html[data-cjk-loaded][lang='ja'] {
+  --font-cjk-chain: 'Maple Mono CJK Subset', 'Maple Mono CJK JP', 'Maple Mono CJK CN',
+    'Maple Mono CJK TC', 'Maple Mono CJK KR';
+  --font-cjk-nr-chain: 'Maple Mono CJK Subset NR', 'Maple Mono CJK JP NR', 'Maple Mono CJK CN NR',
+    'Maple Mono CJK TC NR', 'Maple Mono CJK KR NR';
+  --font-cjk-sl-chain: 'Maple Mono CJK Subset SL', 'Maple Mono CJK JP SL', 'Maple Mono CJK CN SL',
+    'Maple Mono CJK TC SL', 'Maple Mono CJK KR SL';
+}
+
+html[data-cjk-loaded][lang='ko'] {
+  --font-cjk-chain: 'Maple Mono CJK Subset', 'Maple Mono CJK KR', 'Maple Mono CJK CN',
+    'Maple Mono CJK TC', 'Maple Mono CJK JP';
+  --font-cjk-nr-chain: 'Maple Mono CJK Subset NR', 'Maple Mono CJK KR NR', 'Maple Mono CJK CN NR',
+    'Maple Mono CJK TC NR', 'Maple Mono CJK JP NR';
+  --font-cjk-sl-chain: 'Maple Mono CJK Subset SL', 'Maple Mono CJK KR SL', 'Maple Mono CJK CN SL',
+    'Maple Mono CJK TC SL', 'Maple Mono CJK JP SL';
+}
+
+html {
+  background-color: var(--bg);
+  color: var(--ink);
+  scroll-behavior: smooth;
+  font-family: var(--font-sans) !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans) !important;
+  transition:
+    background-color 220ms ease,
+    color 220ms ease;
+}
+
+@supports (overflow-x: clip) {
+  body {
+    overflow-x: clip;
+  }
+}
+
+@supports not (overflow-x: clip) {
+  main {
+    overflow-x: hidden;
+  }
+}
+
+button:not([style*='--ff']):not(.maple-load-error),
+input:not([style*='--ff']),
+optgroup:not([style*='--ff']),
+select:not([style*='--ff']),
+textarea:not([style*='--ff']) {
+  font-family: var(--font-sans) !important;
+}
+
+code:not([style*='--ff']),
+kbd:not([style*='--ff']),
+samp:not([style*='--ff']),
+pre:not([style*='--ff']) {
+  font-family: var(--font-mono) !important;
+  /* Preserve OpenType feature/variation overrides set on parent wrappers under presetWind3. */
+  font-feature-settings: inherit;
+  font-variation-settings: inherit;
+}
+
+.font-mono:not([style*='--ff']),
+.font-sans:not([style*='--ff']) {
+  font-family: var(--font-mono) !important;
+}
+
+.font-mono-nr:not([style*='--ff']) {
+  font-family: var(--font-mono-nr) !important;
+}
+
+.font-mono-sl:not([style*='--ff']) {
+  font-family: var(--font-mono-sl) !important;
+}
+
+/* Inline dynamic font overrides (Compare, NF, CJK, NR/SL, locale buttons) protected with !important. */
+[style*='--ff'] {
+  font-family: var(--ff) !important;
+}
+
+.hero-scrim {
+  position: absolute;
+  z-index: 1;
+  top: -340px;
+  bottom: -340px;
+  left: calc(min(470px, 50%) - min(1175px, calc(125% + 40px)));
+  width: min(2350px, calc(250% + 80px));
+  background: radial-gradient(
+    ellipse 50% 50% at 48% 46%,
+    var(--bg) 0%,
+    var(--bg) 34%,
+    rgb(var(--bg-rgb) / 0.96) 48%,
+    rgb(var(--bg-rgb) / 0.72) 66%,
+    rgb(var(--bg-rgb) / 0.24) 84%,
+    transparent 100%
+  );
+}
+
+.cjk-ruler {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+  font-size: 15px;
+  line-height: 1.2;
+  font-variant-ligatures: none;
+  font-feature-settings: 'calt' 0;
+}
+
+@media (min-width: 768px) {
+  .cjk-ruler {
+    font-size: 20px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .cjk-ruler {
+    font-size: 25px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .cjk-ruler {
+    font-size: 30px;
+  }
+}
+
+.cjk-ruler::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    to right,
+    rgb(var(--accent-rgb) / 0.25) 0px,
+    rgb(var(--accent-rgb) / 0.25) 1px,
+    transparent 1px,
+    transparent 1.2em
+  );
+  border-right: 1px solid rgb(var(--accent-rgb) / 0.35);
+  mask-image: repeating-linear-gradient(
+    to bottom,
+    rgb(0 0 0) 0px,
+    rgb(0 0 0) 3px,
+    transparent 3px,
+    transparent 6px
+  );
+}
+
+@keyframes maple-wave-weight {
+  0%,
+  100% {
+    font-variation-settings: 'wght' 200;
+  }
+  50% {
+    font-variation-settings: 'wght' 800;
+  }
+}
+
+.maple-ligature-overlay {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  background-color: transparent !important;
+  caret-color: var(--ink);
+}
+
+.maple-ligature-overlay::selection {
+  background-color: var(--accent-soft);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Custom hairline focus styles */
+::selection {
+  background: var(--accent-soft);
+}
+
+/* Low-specificity fallback so component-level outline/ring utilities win cleanly */
+:where(
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible,
+  [role='button']:focus-visible,
+  [tabindex]:not([tabindex='-1']):focus-visible
+) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes maple-caret-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes maple-outline-pulse {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+  50% {
+    opacity: 0.78;
+  }
+}
+
+.maple-curtain[data-phase='failed'] .maple-load-progress {
+  opacity: 0;
+}
+
+.maple-curtain[data-phase='failed'] .maple-outline-pulse {
+  animation-play-state: paused;
+}
+
+@keyframes maple-load-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .maple-load-progress {
+    transition: opacity 180ms ease-out, transform 180ms ease-out;
+  }
+
+  .maple-curtain[data-phase='failed'] .maple-load-progress {
+    transform: translateY(-8px);
+  }
+
+  .maple-load-error > * {
+    animation: maple-load-enter 260ms ease-out 180ms backwards;
+  }
+
+  .maple-load-error > button {
+    animation-delay: 280ms;
+  }
+}
+
+.maple-flying-wordmark .maple-typewriter-caret {
+  display: none;
+}
+
+@keyframes maple-step-forward {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes maple-step-backward {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.choose-step-panel[data-active][data-dir='forward'] {
+  animation: maple-step-forward 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.choose-step-panel[data-active][data-dir='backward'] {
+  animation: maple-step-backward 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth height & opacity accordion for the quick-download install guide */
+.choose-guide-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease,
+    margin-top 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.choose-guide-drawer[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 1.5rem;
+  pointer-events: auto;
+}
+
+.choose-guide-drawer > .choose-guide-drawer-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes maple-tab-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.choose-guide-panel[data-active] {
+  animation: maple-tab-fade 180ms ease-out both;
+}
+
+/* Disable nested color transitions while capturing the View Transition snapshot. */
+html.theme-transitioning body,
+html.theme-transitioning [data-surface],
+html.theme-transitioning .specimen-card {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+.section-eyebrow {
+  --eyebrow-dot-size: 0.25rem;
+  --eyebrow-gap: 0.5rem;
+  gap: var(--eyebrow-gap);
+  margin-left: calc(-1 * (var(--eyebrow-dot-size) + var(--eyebrow-gap)));
+}
+
+.section-eyebrow::before {
+  content: '';
+  flex-shrink: 0;
+  width: var(--eyebrow-dot-size);
+  height: var(--eyebrow-dot-size);
+  border-radius: 9999px;
+  background-color: var(--eyebrow-dot-color, var(--accent));
+}
+
+.section-eyebrow-num {
+  margin-right: -0.1em;
+}
+
+.section-eyebrow-sep {
+  letter-spacing: 0;
+}
+
+@media (min-width: 640px) {
+  .section-eyebrow {
+    --eyebrow-dot-size: 0.375rem;
+    --eyebrow-gap: 0.5rem;
+  }
+}
+
+.section-eyebrow[data-dot-tone='accent-alt'] {
+  --eyebrow-dot-color: var(--accent-alt);
+}
+
+/* Optical left-edge alignment for Latin eyebrows above wide CJK headings */
+:is(html[lang='zh-CN'], html[lang='zh-TW'], html[lang='ja'], html[lang='ko']) .section-eyebrow {
+  margin-left: calc(0.4em - var(--eyebrow-dot-size) - var(--eyebrow-gap));
+}
+
+:is(html[lang='zh-CN'], html[lang='zh-TW'], html[lang='ja'], html[lang='ko']) .playground-title {
+  margin-left: -0.4em;
+}
+
+/* Prevent Japanese headings from breaking mid-word (e.g. 体/験, イン/ストール) */
+html[lang='ja'] .section-title {
+  word-break: auto-phrase;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choose-step-panel[data-active],
+  .choose-guide-drawer,
+  .choose-guide-panel[data-active] {
+    animation: none !important;
+    transition: none !important;
+  }
+  [class*='inview-'] {
+    opacity: 1 !important;
+    transition: none !important;
+  }
+}

@@ -2,27 +2,26 @@
 
 from __future__ import annotations
 
-import shutil
+import time
 from dataclasses import dataclass
 from functools import partial
 from os import makedirs
 from typing import TYPE_CHECKING, Any
 
-from scripts.font_ops.fonttools import TTFont, load_font, save_font_atomic
+from scripts.font_ops.fonttools import TTFont, save_font_atomic
+from scripts.font_ops.merge import merge_ttfonts
 from scripts.font_ops.metadata import sync_ribbi_style_metadata
 from scripts.font_ops.metrics import adjust_line_height, verify_glyph_width
 from scripts.font_ops.names import parse_style_name, update_font_names
-from scripts.font_ops.transform.glyph import smart_change_width
 from scripts.pipeline.format.nerd_font.source import (
     asset_inputs,
     build_nf_by_font_patcher,
     build_nf_by_prebuild_nerd_font,
+    ensure_cached_nf_base,
     ensure_font_patcher_available,
 )
 from scripts.pipeline.output import Output
 from scripts.pipeline.paths import (
-    SRC,
-    TEMP,
     read_vertical_metric,
     require_files,
     require_unique,
@@ -31,11 +30,9 @@ from scripts.pipeline.paths import (
     target_styles,
 )
 from scripts.utils.logging import (
-    TaskName,
-    log_task,
     log_task_complete,
     logger,
-    set_log_task,
+    nerd_font_log,
 )
 from scripts.utils.process import run_process_jobs
 
@@ -54,7 +51,7 @@ class NerdFontBuildJob:
     output_path: Path
     use_font_patcher: bool
     font_config: ResolvedConfig
-    prebuilt_base_path: Path | None = None
+    cached_nf_base: Path | None = None
 
 
 def build_nf(
@@ -113,21 +110,32 @@ def build_nf(
                 file_name=postscript_name,
             )
         save_font_atomic(font, output_path)
-        logger.info("Saved Nerd Font to %s", output_path)
+        nerd_font_log.info("Saved Nerd Font to %s", output_path)
     finally:
         font.close()
     return output_path
 
 
-def build_nf_job(job: NerdFontBuildJob) -> Path:
-    set_log_task("nerd-font")
-    load_source = (
-        build_nf_by_font_patcher
-        if job.use_font_patcher
-        else partial(
-            build_nf_by_prebuild_nerd_font, prebuilt_base_path=job.prebuilt_base_path
-        )
+def _load_merged_nf_base(
+    font_path: Path, _font_config: ResolvedConfig, *, extra_font_path: Path
+) -> TTFont:
+    return merge_ttfonts(
+        base_font_path=str(font_path),
+        extra_font_path=str(extra_font_path),
     )
+
+
+def build_nf_job(job: NerdFontBuildJob) -> Path:
+    if job.cached_nf_base is not None:
+        load_source: Callable[[Path, ResolvedConfig], TTFont] = partial(
+            _load_merged_nf_base, extra_font_path=job.cached_nf_base
+        )
+    else:
+        load_source = (
+            build_nf_by_font_patcher
+            if job.use_font_patcher
+            else build_nf_by_prebuild_nerd_font
+        )
     return build_nf(
         job.font_path,
         job.output_path,
@@ -165,31 +173,13 @@ class NerdFont(Output):
 
     def postprocess(self, layout: Layout, executor: Executor) -> None:
         cfg = self.cfg
-        started_at = log_task(TaskName.NERD_FONT, "Build Nerd Font outputs")
+        started_at = time.monotonic()
+        nerd_font_log.info("Build Nerd Font outputs")
         base_dir = layout[static_base_name(cfg)]
         font_paths = static_paths(base_dir, cfg.family_name_compact, cfg)
         require_files(font_paths, "Nerd Font input")
         symbol = cfg.get_nf_variant().symbol
-        use_font_patcher = cfg.nerd_font.uses_font_patcher()
-
-        prescaled_dir: Path | None = None
-        prebuilt_base_path: Path | None = None
-        if not use_font_patcher and cfg.get_width_name():
-            prescaled_dir = TEMP / "nf-base"
-            prescaled_dir.mkdir(parents=True, exist_ok=True)
-            raw_nf_base = cfg.get_nf_variant().base_path(SRC)
-            prebuilt_base_path = prescaled_dir / f"prescaled-{raw_nf_base.name}"
-            scaled_font = load_font(raw_nf_base)
-            try:
-                smart_change_width(
-                    font=scaled_font,
-                    target_width=cfg.get_target_width(),
-                    original_ref_width=cfg.glyph_width,
-                    also_scale_y=True,
-                )
-                save_font_atomic(scaled_font, prebuilt_base_path)
-            finally:
-                scaled_font.close()
+        use_font_patcher = cfg.uses_font_patcher()
 
         jobs = [
             NerdFontBuildJob(
@@ -198,22 +188,34 @@ class NerdFont(Output):
                 / f"{cfg.family_name_compact}-{symbol}-{font_path.stem.rsplit('-', 1)[-1]}.ttf",
                 use_font_patcher=use_font_patcher,
                 font_config=cfg,
-                prebuilt_base_path=prebuilt_base_path,
             )
             for font_path in font_paths
         ]
         require_unique([job.output_path for job in jobs], "Nerd Font")
 
-        try:
-            ensure_font_patcher_available(cfg)
-            makedirs(layout[self.name], exist_ok=True)
-            logger.debug(
-                "Patch Nerd Font: version=%s, method=%s",
-                cfg.nerd_font.version,
-                "Font Patcher" if use_font_patcher else "prebuilt base font",
+        ensure_font_patcher_available(cfg)
+        cached_nf_base: Path | None = None
+        if use_font_patcher:
+            seed_path = next(
+                (p for p in font_paths if p.stem.endswith("-Regular")),
+                font_paths[0],
             )
-            outputs = run_process_jobs(cfg.pool_size, build_nf_job, jobs, executor)
-        finally:
-            if prescaled_dir is not None:
-                shutil.rmtree(prescaled_dir, ignore_errors=True)
+            cached_nf_base = ensure_cached_nf_base(seed_path, cfg)
+            jobs = [
+                NerdFontBuildJob(
+                    font_path=job.font_path,
+                    output_path=job.output_path,
+                    use_font_patcher=job.use_font_patcher,
+                    font_config=job.font_config,
+                    cached_nf_base=cached_nf_base,
+                )
+                for job in jobs
+            ]
+        makedirs(layout[self.name], exist_ok=True)
+        logger.debug(
+            "Patch Nerd Font: version=%s, method=%s",
+            cfg.nerd_font.version,
+            "Font Patcher (cached base)" if cached_nf_base else "prebuilt base font",
+        )
+        outputs = run_process_jobs(cfg.pool_size, build_nf_job, jobs, executor)
         log_task_complete(started_at, f"{len(outputs)} fonts")

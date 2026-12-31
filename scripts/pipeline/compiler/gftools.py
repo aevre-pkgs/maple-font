@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,10 +17,11 @@ import yaml
 from fontTools.designspaceLib import DesignSpaceDocument
 
 from scripts.font_ops.fonttools import load_font
-from scripts.utils.logging import logger
+from scripts.utils.files import TEMP_DIR, staging_dir
+from scripts.utils.logging import gftools_log
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Generator, Sequence
 
     from scripts.font_ops.designspace import SourceStyle
     from scripts.pipeline.cache import InstanceUfoCache
@@ -77,18 +79,40 @@ def _variable_metadata(
     )
 
 
-def _workspace_parent(preferred: Path) -> Path:
+@contextmanager
+def _workspace(preferred: Path, name: str) -> Generator[Path]:
     """gftools 0.9.97 interpolates its private absolute temp filenames unquoted."""
-    candidates = [preferred, Path(tempfile.gettempdir())]
-    if os.name == "nt":
-        candidates.append(Path(os.environ["SYSTEMROOT"]) / "Temp")
-    else:
-        candidates.append(Path("/tmp"))
-    for path in candidates:
-        if re.fullmatch(r"[\w./:\\~-]+", str(path.resolve())):
-            path.mkdir(parents=True, exist_ok=True)
-            if os.access(path, os.W_OK):
-                return path.resolve()
+    safe_path = re.compile(r"[\w./:\\~-]+")
+    for path in (preferred, TEMP_DIR):
+        parent = path.resolve()
+        if not safe_path.fullmatch(str(parent)):
+            continue
+        try:
+            parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        if os.access(parent, os.W_OK):
+            with staging_dir(parent / "gftools" / name) as root:
+                yield root
+            return
+
+    # Never clear a shared directory when the checkout path requires a fallback.
+    fallback = (
+        Path(os.environ.get("SYSTEMROOT", "C:/Windows")) / "Temp"
+        if os.name == "nt"
+        else Path("/tmp")
+    )
+    for parent in (Path(tempfile.gettempdir()), fallback):
+        parent = parent.resolve()
+        if not safe_path.fullmatch(str(parent)):
+            continue
+        try:
+            workspace = tempfile.TemporaryDirectory(prefix=f"maple-{name}-", dir=parent)
+        except OSError:
+            continue
+        with workspace as directory:
+            yield Path(directory)
+        return
     raise RuntimeError(
         "gftools needs a writable temporary directory without shell metacharacters"
     )
@@ -183,10 +207,7 @@ def compile_googlefonts(
     products: dict[str, list[Path]],
 ) -> None:
     """Run the unmodified distribution recipe in isolation from other build outputs."""
-    with tempfile.TemporaryDirectory(
-        prefix="maple-gf-", dir=_workspace_parent(output_dir)
-    ) as tmp:
-        root = Path(tmp)
+    with _workspace(output_dir, "googlefonts") as root:
         source = root / "sources"
         source.mkdir()
         shutil.copyfile(source_dir / "config.yaml", source / "config.yaml")
@@ -263,10 +284,7 @@ def compile_formats(
             stat[name], fvar[name] = _variable_metadata(document, style)
         config["stat"] = stat
 
-    with tempfile.TemporaryDirectory(
-        prefix="maple-gf-", dir=_workspace_parent(output_dir)
-    ) as tmp:
-        root = Path(tmp)
+    with _workspace(output_dir, "build") as root:
         static_names = {}
         for style, document in documents.items():
             static_names.update(
@@ -313,8 +331,10 @@ def compile_formats(
                 inputs_mtime=instance_inputs_mtime,
             )
             if restored_instances:
-                logger.info("Reuse %d cached instance UFO(s)", len(restored_instances))
-        logger.info("Compile %s with gftools", ", ".join(build_formats))
+                gftools_log.info(
+                    "Reuse %d cached instance UFO(s)", len(restored_instances)
+                )
+        gftools_log.info("Compile %s with gftools", ", ".join(build_formats))
         recipe = root / "gftools.yaml"
         recipe.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
         _run_gftools(root, recipe)

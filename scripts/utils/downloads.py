@@ -5,7 +5,6 @@ import os
 import re
 import shutil
 import stat
-import tempfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
@@ -15,11 +14,13 @@ from zipfile import ZipFile
 import py7zr
 
 from scripts.utils.errors import ArchiveError, ArchiveMemberNotFoundError, DownloadError
+from scripts.utils.files import TEMP_DIR, staging_dir
 from scripts.utils.hashing import hash_file, hash_json
-from scripts.utils.logging import log_progress, logger
+from scripts.utils.logging import build_log
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
 
 GITHUB_HOST = "github.com"
 GITHUB_RAW_HOST = "raw.githubusercontent.com"
@@ -95,7 +96,7 @@ def resolve_download_url(url: str, github_mirror: str = GITHUB_HOST) -> str:
 def _download_request(url: str, github_mirror: str) -> Request:
     resolved_url = resolve_download_url(url, github_mirror)
     if resolved_url != url:
-        logger.info("Use GitHub mirror: url=%s", resolved_url)
+        build_log.info("Use GitHub mirror: url=%s", resolved_url)
     return Request(resolved_url, headers={"User-Agent": USER_AGENT})
 
 
@@ -126,6 +127,11 @@ def _format_size(size: int) -> str:
             return f"{value:.1f} {unit}" if unit != "B" else f"{size} B"
         value /= 1024
     raise AssertionError("unreachable")
+
+
+def log_progress(message: str, *, complete: bool = False) -> None:
+    """Refresh download progress in place on the project log stream."""
+    build_log.info(message, extra={"progress_complete": complete})
 
 
 def _download_progress_message(
@@ -205,7 +211,7 @@ def download_file(
                     total_size,
                 )
                 log_progress(progress_message, complete=True)
-    logger.info("Downloaded file: path=%s, bytes=%s", target_path, downloaded_size)
+    build_log.info("Downloaded file: path=%s, bytes=%s", target_path, downloaded_size)
 
 
 def _origin_directory(target: Path, url: str, member: str | None) -> Path:
@@ -272,15 +278,14 @@ def resolve_cached_download(
             return cached
         except Exception:
             # A release asset may have been replaced at the same URL.
-            logger.info(
+            build_log.info(
                 "Cached download failed validation; refresh it: name=%s, url=%s",
                 name,
                 url,
             )
 
     origin.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=origin) as tmp:
-        staging = Path(tmp)
+    with staging_dir(TEMP_DIR / "downloads" / "resolve") as staging:
         staged = staging / "payload"
         # Never attribute a legacy file to a URL on structure alone. A matching
         # pin is sufficient proof; hash the private copy, not a reopenable path.
@@ -469,10 +474,10 @@ def download_zip_and_extract(
     output_path = Path(output_dir)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with tempfile.TemporaryDirectory(
-            prefix=f".{output_path.name}.extract-", dir=output_path.parent
+        with staging_dir(
+            TEMP_DIR / "downloads" / f"{output_path.name}-extract"
         ) as temporary_dir:
-            temporary_output = Path(temporary_dir) / "files"
+            temporary_output = temporary_dir / "files"
 
             def extract(path: Path) -> None:
                 # A retry must not inherit files from a rejected cached archive.
@@ -499,7 +504,7 @@ def download_zip_and_extract(
                     target.unlink(missing_ok=True)
                 raise
             if output_path.exists() or output_path.is_symlink():
-                backup_dir = Path(temporary_dir) / "backup"
+                backup_dir = temporary_dir / "backup"
                 output_path.replace(backup_dir)
                 try:
                     temporary_output.replace(output_path)
@@ -512,15 +517,17 @@ def download_zip_and_extract(
             if url is not None and not remove_zip:
                 # The ZIP may also be a requested output. Extract from the
                 # resolved object above, never from this mutable export path.
-                with tempfile.TemporaryDirectory(dir=target.parent) as export_tmp:
-                    copy = Path(export_tmp) / "archive"
+                with staging_dir(
+                    TEMP_DIR / "downloads" / f"{target.name}-export"
+                ) as export_tmp:
+                    copy = export_tmp / "archive"
                     shutil.copyfile(archive_path, copy)
                     copy.replace(target)
         if remove_zip:
             target.unlink(missing_ok=True)
         return True
     except Exception as error:
-        logger.error("Failed to extract archive: name=%s, error=%s", name, error)
+        build_log.error("Failed to extract archive: name=%s, error=%s", name, error)
         return False
 
 
@@ -536,7 +543,7 @@ def check_font_patcher(
             patcher_path.read_text(encoding="utf-8")
         ):
             return True
-        logger.info("Remove mismatched FontPatcher version: path=%s", target_path)
+        build_log.info("Remove mismatched FontPatcher version: path=%s", target_path)
         shutil.rmtree(target_path, ignore_errors=True)
 
     zip_path = target_path.parent / f"FontPatcher-{version}.zip"

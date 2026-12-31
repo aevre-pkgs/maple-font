@@ -19,7 +19,7 @@ def infinite_equals(options: InfiniteOptions):
 
     return Lookup(
         "infinite_equal",
-        "<=> <==> <== ==> => <=| |=> =<= =>= ======= >=< := =: :=: =:=",
+        "<=> <==> <== ==> => <=| |=> =<= =>= ======= := =: :=: =:=",
         [
             cls_start.state(),
             ign(None, "!", ["=", "="]),
@@ -41,6 +41,10 @@ def infinite_equals(options: InfiniteOptions):
             ign(">", "=", ["=", "=", "<", "/"]),
             ign([">", "="], "=", ["=", SPC, gly("</")]),
             ign([">", "="], "=", ["=", "<", "/"]),
+            # Disable >=<
+            subst(cls_start, ">", ["=", "<"], gly_seq(">=", "mid")),
+            subst(None, ">", ["=", "<", "="], gly_seq(">=", "sta")),
+            ign(None, ">", ["=", "<"]),
             *infinite_rules(
                 glyph="=",
                 cls_start=cls_start,
@@ -94,14 +98,18 @@ def get_lookup(cls_var: Clazz, options: InfiniteOptions):
         subst_liga(
             "<==",
             ign_prefix=cls("<", "="),
-            ign_suffix=cls("=", ">", "<"),
+            ign_suffix=cls("=", ">", "<", "|")
+            if options.enabled
+            else cls("=", ">", "<"),
             extra_rules=[
                 ign(["(", cls_question], "<", ["=", "="]),
             ],
         ),
         subst_liga(
             "==>",
-            ign_prefix=cls("[", "=", ">", "<"),
+            ign_prefix=cls("[", "=", ">", "<", "|")
+            if options.enabled
+            else cls("[", "=", ">", "<"),
             ign_suffix=cls(">", "="),
             extra_rules=[
                 ign(["(", cls_question, "<"], "=", ["=", ">"]),

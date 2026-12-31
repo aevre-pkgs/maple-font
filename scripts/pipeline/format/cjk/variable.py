@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.ttLib.tables import otTables as ot
 
-from scripts.cjk.resolver import CJKBaseResolver
+from scripts.cjk.feature_filter import CNFeatureFilter
 from scripts.feature.apply.fonts import apply_binary_features
 from scripts.feature.catalog import CJK_FEATURES
 from scripts.feature.compiler import generate_fea_string_cn_only
@@ -19,12 +19,13 @@ from scripts.font_ops.names import (
 )
 from scripts.font_ops.transform.glyph import reduce_glyph_side_bearings
 from scripts.font_ops.variable import (
-    drop_font_tables,
+    freeze_variable_gsub_features,
     merge_masters_into_vf,
+    merge_masters_into_vf_from_paths,
     merge_vf,
     recalculate_font_metrics,
 )
-from scripts.pipeline.format.cjk.feature_filter import CNFeatureFilter
+from scripts.pipeline.format.cjk.base import CJKBaseResolver
 from scripts.pipeline.format.cjk.output import CJKOutput
 from scripts.pipeline.format.cjk.postprocess import (
     apply_cjk_meta_table,
@@ -35,11 +36,14 @@ from scripts.pipeline.format.cjk.postprocess import (
 from scripts.pipeline.format.nerd_font.source import (
     asset_inputs,
     load_nerd_font_variable_source,
+    nerd_font_variable_source_path,
 )
 from scripts.pipeline.paths import OUT, feature_path, read_glyph_aliases, variable_paths
+from scripts.utils.files import TEMP_DIR, staging_dir
 from scripts.utils.logging import (
+    TaskName,
+    log_task,
     logger,
-    set_log_task,
 )
 from scripts.utils.process import run_process_jobs
 
@@ -178,47 +182,6 @@ def _merge_gsub_table(target_font: TTFont, source_font: TTFont) -> None:
                     sub.FeatureIndex = indices[sub.FeatureIndex]
 
 
-def _freeze_variable_cjk_features(
-    merged_font: TTFont,
-    cn_gsub_font: TTFont,
-    tags: set[str],
-) -> None:
-    """Freeze single substitutions from CN-only GSUB while copying gvar deltas."""
-    if not tags or "GSUB" not in cn_gsub_font:
-        return
-    gsub = cn_gsub_font["GSUB"].table
-    if gsub.FeatureList is None or gsub.LookupList is None:
-        return
-    glyf = merged_font["glyf"].glyphs
-    hmtx = merged_font["hmtx"].metrics
-    gvar = merged_font["gvar"].variations if "gvar" in merged_font else None
-    for record in gsub.FeatureList.FeatureRecord:
-        if record.FeatureTag not in tags:
-            continue
-        for lookup_index in record.Feature.LookupListIndex:
-            lookup = gsub.LookupList.Lookup[lookup_index]
-            if lookup.LookupType not in (1, 7):
-                continue
-            for subtable in lookup.SubTable:
-                if lookup.LookupType == 7:
-                    if getattr(subtable, "ExtensionLookupType", None) != 1:
-                        continue
-                    subtable = getattr(subtable, "ExtSubTable", None)
-                    if subtable is None:
-                        continue
-                mapping = getattr(subtable, "mapping", None)
-                if not mapping:
-                    continue
-                for source, target in mapping.items():
-                    if source not in glyf or target not in glyf:
-                        continue
-                    glyf[source] = deepcopy(glyf[target])
-                    if target in hmtx:
-                        hmtx[source] = hmtx[target]
-                    if gvar is not None:
-                        gvar[source] = deepcopy(gvar.get(target, []))
-
-
 def _apply_cjk_variable_features(
     merged_font: TTFont,
     entry: ResolvedCJKBuildEntry,
@@ -275,25 +238,27 @@ def _apply_cjk_variable_features(
                 cn_feat_font["name"] = deepcopy(merged_font["name"])
             addOpenTypeFeaturesFromString(cn_feat_font, fea_source)
             if "GSUB" in cn_feat_font:
+                if freeze_tags:
+                    freeze_variable_gsub_features(
+                        merged_font, cn_feat_font, freeze_tags
+                    )
                 _merge_gsub_table(merged_font, cn_feat_font)
                 if "name" in cn_feat_font:
                     merged_font["name"] = cn_feat_font["name"]
-                if freeze_tags:
-                    _freeze_variable_cjk_features(
-                        merged_font, cn_feat_font, freeze_tags
-                    )
         finally:
             cn_feat_font.close()
 
     if preset_freeze is not None and preset_freeze not in cjk_tags:
-        _freeze_variable_cjk_features(merged_font, merged_font, {preset_freeze})
+        freeze_variable_gsub_features(merged_font, merged_font, {preset_freeze})
 
 
 def _merge_cjk_variable_font_job(job: CJKVariableMergeJob) -> Path:
-    set_log_task(job.entry.locale_name.lower())
+    nerd_font_path = (
+        nerd_font_variable_source_path(job.font_config) if job.merge_nerd_font else None
+    )
     nerd_font = (
         load_nerd_font_variable_source(job.font_config, job.layout)
-        if job.merge_nerd_font
+        if job.merge_nerd_font and nerd_font_path is None
         else None
     )
     try:
@@ -306,6 +271,7 @@ def _merge_cjk_variable_font_job(job: CJKVariableMergeJob) -> Path:
             job.is_italic,
             job.locale_suffix,
             nerd_font,
+            nerd_font_path=nerd_font_path,
             is_proportional=job.is_proportional,
         )
     finally:
@@ -340,7 +306,7 @@ def _profile_jobs(
             is_italic=is_italic,
             locale_suffix=out.locale,
             merge_nerd_font=out.nf and not reuse_nf_variable,
-            is_proportional=out.nf and nf_variant.suffix == "Propo",
+            is_proportional=out.is_nf_propo,
         )
         for is_italic, core_path, cjk_path in zip(
             (False, True), core_paths, base_variable_paths, strict=True
@@ -358,36 +324,45 @@ def _merge_cjk_variable_font(
     locale_suffix: str,
     nerd_font,
     *,
+    nerd_font_path: Path | None = None,
     is_proportional: bool,
 ) -> Path:
     if not base_path.exists():
         raise FileNotFoundError(f"Core variable font not found: {base_path}")
     if not extra_path.exists():
         raise FileNotFoundError(f"CJK variable font not found: {extra_path}")
-    merged_font = load_font(base_path, decompile=True)
-    try:
-        nf_added_glyphs, nf_added_codepoints = _merge_nerd_font(merged_font, nerd_font)
-        with load_font(extra_path, decompile=True) as extra:
-            # Maple CJK masters occupy normalized min/default/max positions.
-            # Map them to the corresponding Latin master positions, including
-            # custom Regular coordinates, without relaxing generic VF checks.
-            latin_axis = merged_font["fvar"].axes
-            cjk_axis = extra["fvar"].axes
-            if (
-                len(latin_axis) == len(cjk_axis) == 1
-                and latin_axis[0].axisTag == cjk_axis[0].axisTag == "wght"
-                and latin_axis[0].minValue == cjk_axis[0].minValue == 100
-                and latin_axis[0].maxValue == cjk_axis[0].maxValue == 800
-                and cjk_axis[0].defaultValue == 400
-            ):
-                cjk_axis[0].defaultValue = latin_axis[0].defaultValue
-                if "avar" in merged_font:
-                    extra["avar"] = deepcopy(merged_font["avar"])
-                elif "avar" in extra:
-                    del extra["avar"]
-            merged_font, cjk_added_glyphs, cjk_added_codepoints = merge_vf(
-                merged_font, extra
+    if nerd_font is None and nerd_font_path is None:
+        nf_added_glyphs, nf_added_codepoints = 0, 0
+        merged_font, cjk_added_glyphs, cjk_added_codepoints = merge_vf(
+            base_path, extra_path, align_cjk_wght_axis=True
+        )
+    elif nerd_font_path is not None:
+        with staging_dir(TEMP_DIR / "cjk" / f"nf-merge-{base_path.stem}") as tmp:
+            nf_merged_path = tmp / "nf-base.ttf"
+            _, nf_added, nf_added_codepoints = merge_masters_into_vf_from_paths(
+                base_path,
+                nerd_font_path,
+                nerd_font_path,
+                nerd_font_path,
+                output_path=nf_merged_path,
             )
+            nf_added_glyphs = len(nf_added)
+            merged_font, cjk_added_glyphs, cjk_added_codepoints = merge_vf(
+                nf_merged_path, extra_path, align_cjk_wght_axis=True
+            )
+    else:
+        base_font = load_font(base_path, decompile=True)
+        try:
+            nf_added_glyphs, nf_added_codepoints = _merge_nerd_font(
+                base_font, nerd_font
+            )
+            merged_font, cjk_added_glyphs, cjk_added_codepoints = merge_vf(
+                base_font, extra_path, align_cjk_wght_axis=True
+            )
+        except Exception:
+            base_font.close()
+            raise
+    try:
         _reduce_cjk_variable_widths(merged_font, font_config, cjk_added_glyphs)
         _apply_cjk_variable_features(
             merged_font, entry, font_config, is_italic=is_italic
@@ -410,7 +385,9 @@ def _merge_cjk_variable_font(
             cjk_added_codepoints,
         )
         save_font_atomic(merged_font, output_path)
-        logger.info("Saved merged variable font to %s", output_path)
+        log_task(TaskName.CJK, task_label=entry.locale_name.lower()).info(
+            "Saved merged variable font to %s", output_path
+        )
         return output_path
     finally:
         merged_font.close()
@@ -448,7 +425,7 @@ def _postprocess_cjk_variable_font(
     is_proportional: bool,
 ) -> None:
     recalculate_font_metrics(merged_font)
-    merged_font.table("OS/2").xAvgCharWidth = font_config.get_target_width()
+    merged_font.table("OS/2").xAvgCharWidth = font_config.get_cell_width()
     if is_proportional:
         if "post" in merged_font:
             merged_font.table("post").isFixedPitch = False
@@ -456,7 +433,6 @@ def _postprocess_cjk_variable_font(
             panose = merged_font.table("OS/2").panose
             panose.bProportion = 0
             panose.bSpacing = 0
-    drop_font_tables(merged_font, ("HVAR", "VVAR"))
 
 
 def _update_cjk_variable_names(
@@ -504,7 +480,7 @@ class CJKVariable(CJKOutput):
         cfg = self.cfg
         if self.nf and cfg.nerd_font.variable:
             return ("nf-variable",)
-        if self.nf and cfg.nerd_font.uses_font_patcher():
+        if self.nf and cfg.uses_font_patcher():
             return ("variable", "nf")
         return ("variable",)
 
@@ -525,7 +501,9 @@ class CJKVariable(CJKOutput):
         executor: Executor,
         outputs: list[CJKOutput],
     ) -> int:
-        bases = CJKBaseResolver(cfg, executor).resolve_variable_base(outputs[0].entry)
+        bases = CJKBaseResolver(
+            cfg, executor, cache=outputs[0].cache, memo=outputs[0].memo
+        ).resolve_variable_base(outputs[0].entry)
         jobs = [
             job for out in outputs for job in _profile_jobs(cfg, layout, out, bases)
         ]

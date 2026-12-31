@@ -28,9 +28,6 @@
   <a href="./README_KR.md">한국어</a>
 </p>
 
-> [!WARNING]
-> 当前分支为 V8 版本，仍在开发中，尚未正式发布。如果你需要使用稳定版本，请前往 [`v7` 分支](https://github.com/subframe7536/maple-font/tree/v7)。
-
 # Maple Mono
 
 Maple Mono 是一款开源等宽字体，致力于让编码体验更加舒适、高效。我制作它是为了提升自己的工作效率，也希望它能帮助更多人更愉快地编写代码。
@@ -57,7 +54,7 @@ CJK 字符与英文字符按 2:1 的宽度对齐，让多语言文本和 Markdow
 | JP   | 日文                               | [Resource Han Rounded JP](https://github.com/CyanoHao/Resource-Han-Rounded)              |
 | KR   | 韩文                               | [Chiron Go Round TC](https://github.com/chiron-fonts/chiron-go-round-tc)，按韩文区域筛选 |
 
-![2-1.png](./resources/2-1.png)
+![2-1.webp](./resources/2-1.webp)
 
 详情见 [CJK 构建](./documentation/cjk.md)。
 

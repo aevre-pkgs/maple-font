@@ -28,9 +28,6 @@
   <a href="./README_KR.md">한국어</a>
 </p>
 
-> [!WARNING]
-> このブランチは V8 で、現在開発中のためまだ正式リリースされていません。安定版が必要な場合は [`v7` ブランチ](https://github.com/subframe7536/maple-font/tree/v7) を使用してください。
-
 # Maple Mono
 
 Maple Mono は、コーディングをより快適かつ効率的にすることを目指したオープンソースの等幅フォントです。自分の作業効率を高めるために制作しました。このフォントが、より多くの人に楽しくコードを書いてもらう助けになればと思っています。
@@ -57,7 +54,7 @@ Maple Mono は、コーディングをより快適かつ効率的にすること
 | JP   | 日本語                                           | [Resource Han Rounded JP](https://github.com/CyanoHao/Resource-Han-Rounded)                  |
 | KR   | 韓国語                                           | [Chiron Go Round TC](https://github.com/chiron-fonts/chiron-go-round-tc)、韓国語の範囲を抽出 |
 
-![2-1.png](./resources/2-1.png)
+![2-1.webp](./resources/2-1.webp)
 
 詳しくは [CJK ビルド](./documentation/cjk.md)をご覧ください。
 

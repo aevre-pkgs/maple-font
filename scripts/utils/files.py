@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import stat
+import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from os import environ, getpid, scandir
@@ -23,6 +24,7 @@ SOURCE_DATE_EPOCH = "SOURCE_DATE_EPOCH"
 ZIP_MIN_EPOCH = 315_532_800
 ZIP_MAX_EPOCH = 4_354_819_198
 ZIP_FILE_MODE = stat.S_IFREG | 0o644
+TEMP_DIR = Path("fonts/.cache/temp")
 
 
 def join_path(*parts: str | Path) -> str:
@@ -34,7 +36,7 @@ def join_path(*parts: str | Path) -> str:
     return str(result)
 
 
-_SKIP_DIRS = frozenset({"__pycache__", "tests"})
+_SKIP_DIRS = frozenset({"__pycache__", "tests", "tests_e2e"})
 
 
 def newest_mtime(paths: Iterable[Path]) -> int:
@@ -90,6 +92,31 @@ def is_fresh(
     return oldest is not None and oldest >= max(latest_input, since)
 
 
+def replace_with_retry(source: Path, target: Path) -> None:
+    """Retry atomic replacement while Windows temporarily holds a file handle."""
+    for delay in (0.01, 0.02, 0.04, 0.08, 0.16, 0.32):
+        try:
+            source.replace(target)
+            return
+        except OSError as error:
+            # Access denied, sharing violation, or lock violation.
+            if getattr(error, "winerror", None) not in (5, 32, 33):
+                raise
+            time.sleep(delay)
+    source.replace(target)
+
+
+@contextmanager
+def staging_dir(path: Path) -> Generator[Path]:
+    """Create an ordinary staging directory at ``path`` and remove it on exit."""
+    shutil.rmtree(path, ignore_errors=True)
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
+
+
 @contextmanager
 def atomic_output(path: Path) -> Generator[Path]:
     """Publish a completed sibling file without replacing the old one on failure."""
@@ -97,7 +124,7 @@ def atomic_output(path: Path) -> Generator[Path]:
     temporary = path.with_name(f".{path.name}.{getpid()}.{get_ident()}.tmp")
     try:
         yield temporary
-        temporary.replace(path)
+        replace_with_retry(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 

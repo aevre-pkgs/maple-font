@@ -28,9 +28,6 @@
   한국어
 </p>
 
-> [!WARNING]
-> 이 브랜치는 V8이며 아직 개발 중으로 정식 출시되지 않았습니다. 안정 버전이 필요하다면 [`v7` 브랜치](https://github.com/subframe7536/maple-font/tree/v7)를 사용하세요.
-
 # Maple Mono
 
 Maple Mono는 코딩을 더 편안하고 효율적으로 할 수 있도록 만든 오픈 소스 고정폭 글꼴입니다. 제 작업 효율을 높이기 위해 만들었으며, 더 많은 사람이 즐겁게 코드를 작성하는 데 도움이 되기를 바랍니다.
@@ -57,7 +54,7 @@ Maple Mono는 코딩을 더 편안하고 효율적으로 할 수 있도록 만�
 | JP   | 일본어                                          | [Resource Han Rounded JP](https://github.com/CyanoHao/Resource-Han-Rounded)            |
 | KR   | 한국어                                          | [Chiron Go Round TC](https://github.com/chiron-fonts/chiron-go-round-tc)의 한국어 범위 |
 
-![2-1.png](./resources/2-1.png)
+![2-1.webp](./resources/2-1.webp)
 
 자세한 내용은 [CJK 빌드](./documentation/cjk.md)를 참고하세요.
 

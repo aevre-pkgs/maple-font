@@ -28,9 +28,6 @@
   <a href="./README_KR.md">한국어</a>
 </p>
 
-> [!WARNING]
-> This branch hosts V8, which is still under development and has not been officially released. For the stable version, use the [`v7` branch](https://github.com/subframe7536/maple-font/tree/v7).
-
 # Maple Mono
 
 Maple Mono is an open-source monospace font designed to make coding more comfortable and efficient. I created it to improve my own productivity, and hope it helps more people enjoy writing code.
@@ -57,7 +54,7 @@ CJK glyphs use a 2:1 width ratio with Latin characters to keep multilingual text
 | JP     | Japanese                                                                | [Resource Han Rounded JP](https://github.com/CyanoHao/Resource-Han-Rounded)                         |
 | KR     | Korean                                                                  | [Chiron Go Round TC](https://github.com/chiron-fonts/chiron-go-round-tc), filtered to Korean ranges |
 
-![2-1.png](./resources/2-1.png)
+![2-1.webp](./resources/2-1.webp)
 
 See [CJK Build](./documentation/cjk.md) for details.
 
